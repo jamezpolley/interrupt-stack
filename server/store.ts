@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { copyFileSync, existsSync } from "node:fs";
-import { reduce } from "../web/reduce.js";
+import { apply, reduce } from "../web/reduce.js";
 import { CREATE_ACTIONS, convertLegacy, makeRecorder, toAction, type Action } from "./actions";
 
 export type { Action };
@@ -32,7 +32,12 @@ export interface Store {
   actionsCursor(): number;
   /** The append-only log of actions (the source of truth), oldest first. */
   actions(): Action[];
-  /** The state the reducer (web/reduce.js) derives from the whole log: items with their intervals, notes, the Later queue. */
+  /** Every action on one target (item, note or Later row), oldest first. */
+  history(target: string): Action[];
+  /**
+   * The state the reducer (web/reduce.js) derives from the whole log: items with their intervals, notes, the Later queue.
+   * Reduced once, then advanced with each stored action. Callers must not change it.
+   */
   state(): ReturnType<typeof reduce>;
   /** Items on the stack and items that have ended (deleted ones are not counted), for the metrics. */
   counts(): { live: number; removed: number };
@@ -100,13 +105,32 @@ export function openStore(path: string, opts: { now?: () => number } = {}): Stor
   const rec = makeRecorder(db);
 
   // ---- the actions wire ----
-  const KINDS = new Set(["push", "push-again", "pop", "drop", "edit", "void", "delete", "undelete", "note", "later", "dequeue", "requeue", "start"]);
+  // The kinds each target takes, by prefix: s- items, n- notes, q- Later rows.
+  const KINDS_FOR: Record<string, Set<string>> = {
+    s: new Set(["push", "push-again", "pop", "drop", "edit", "void", "delete", "undelete"]),
+    n: new Set(["note", "edit", "void", "delete", "undelete"]),
+    q: new Set(["later", "dequeue", "requeue", "start", "edit", "void"]),
+  };
+  const KINDS = new Set(Object.values(KINDS_FOR).flatMap((k) => [...k]));
+  // The `data` keys each kind may carry. `synth` marks an action made by the conversion of old data; a device resends
+  // those when the server's database was replaced.
+  const isStr = (v: unknown) => typeof v === "string";
+  const isBool = (v: unknown) => typeof v === "boolean";
+  const DATA: Record<string, Record<string, (v: unknown) => boolean>> = {
+    push: { text: isStr, origin: isStr, synth: isBool },
+    later: { text: isStr, synth: isBool },
+    note: { text: isStr, synth: isBool },
+    edit: { text: isStr, at: () => true, synth: isBool }, // `at` is checked below
+  };
+  const NO_DATA = { synth: isBool };
   const ACTION_ID_RE = /^[A-Za-z0-9_-]{4,64}$/;
   const TARGET_RE = /^[sqn]-[a-z0-9]{4,40}$/;
   const PAGE = 5000; // at most this many actions in one answer; `more` says there are further ones
   const actionsAbove = db.prepare("SELECT n, id, ts, at, kind, target, ref, data, origin FROM actions WHERE n > $n ORDER BY n ASC LIMIT $limit");
   const maxN = db.prepare("SELECT COALESCE(MAX(n), 0) AS n FROM actions");
-  const hasAction = db.prepare("SELECT 1 AS x FROM actions WHERE id = $id");
+  const byId = db.prepare("SELECT n, id, ts, at, kind, target, ref, data, origin FROM actions WHERE id = $id");
+  const ofTarget = db.prepare("SELECT n, id, ts, at, kind, target, ref, data, origin FROM actions WHERE target = $t ORDER BY n ASC");
+  const stored = (id: string) => byId.get({ $id: id }) as Parameters<typeof toAction>[0] | null;
 
   function checkAction(a: unknown, now: number): ActionInput {
     if (a === null || typeof a !== "object" || Array.isArray(a)) throw new ValidationError("an action must be an object");
@@ -114,11 +138,14 @@ export function openStore(path: string, opts: { now?: () => number } = {}): Stor
     if (typeof x.id !== "string" || !ACTION_ID_RE.test(x.id)) throw new ValidationError("invalid action id");
     if (typeof x.kind !== "string" || !KINDS.has(x.kind)) throw new ValidationError("unknown kind");
     if (typeof x.target !== "string" || !TARGET_RE.test(x.target)) throw new ValidationError("invalid target");
+    if (!KINDS_FOR[x.target[0]].has(x.kind)) throw new ValidationError("wrong kind for this target");
     if (!Number.isSafeInteger(x.at)) throw new ValidationError("at must be an integer");
     if (x.ref !== undefined && x.ref !== null && (typeof x.ref !== "string" || !ACTION_ID_RE.test(x.ref))) throw new ValidationError("invalid ref");
     const data = x.data === undefined || x.data === null ? null : x.data;
     if (data !== null && (typeof data !== "object" || Array.isArray(data))) throw new ValidationError("data must be an object");
     const d = (data ?? {}) as Record<string, unknown>;
+    const allowed = DATA[x.kind] ?? NO_DATA;
+    for (const [k, v] of Object.entries(d)) if (!allowed[k] || !allowed[k](v)) throw new ValidationError(`invalid data: ${k}`);
     const needsText = x.kind === "push" || x.kind === "later" || x.kind === "note";
     if (needsText || (x.kind === "edit" && "text" in d)) {
       const t = typeof d.text === "string" ? d.text.trim() : "";
@@ -131,21 +158,33 @@ export function openStore(path: string, opts: { now?: () => number } = {}): Stor
     if (x.kind === "edit" && !("text" in d) && !("at" in d)) throw new ValidationError("an edit must change the text or a time");
     if (x.kind === "edit" && "at" in d && x.ref == null) throw new ValidationError("a time edit must point at an action");
     if (typeof d.at === "number") d.at = Math.min(d.at, now);
-    if (x.target.startsWith("s-") && x.kind === "later") throw new ValidationError("wrong kind for this target");
+    if (x.kind === "void" && x.ref == null) throw new ValidationError("a void must point at an action");
+    if (x.ref != null) {
+      if (x.kind !== "void" && x.kind !== "edit") throw new ValidationError("only a void or an edit points at an action");
+      if (x.kind === "edit" && !("at" in d)) throw new ValidationError("a text edit does not point at an action");
+      const r = stored(x.ref as string);
+      if (!r) throw new ValidationError("ref names no known action");
+      if (r.target !== x.target) throw new ValidationError("ref names an action on another target");
+    }
     return { id: x.id, at: x.at as number, kind: x.kind, target: x.target, ref: (x.ref as string | null | undefined) ?? null, data: data === null ? null : d };
   }
 
-  const syncActionsTx = db.transaction((since: number, input: unknown[]): ActionsSyncResult => {
+  const syncActionsTx = db.transaction((since: number, input: unknown[]): ActionsSyncResult & { added: Action[] } => {
     const now = clock();
     const rejected: Record<string, { error: string }> = {};
-    let changed = false;
+    const added: Action[] = [];
+    const resent: Action[] = []; // already held and at or below the cursor: echoed so the device stops resending them
     for (const raw of input) {
       const rawId = raw && typeof raw === "object" && typeof (raw as { id?: unknown }).id === "string" ? (raw as { id: string }).id : "?";
       try {
+        const held = stored(rawId);
+        if (held) {
+          if (held.n <= since) resent.push(toAction(held));
+          continue;
+        }
         const a = checkAction(raw, now);
-        if (hasAction.get({ $id: a.id })) continue; // a resend: already stored
         rec.put(a.id, a.kind, a.target, now, a.at, a.data, a.ref ?? null);
-        changed = true;
+        added.push(toAction(stored(a.id)!));
       } catch (e) {
         if (!(e instanceof ValidationError)) throw e;
         rejected[rawId] = { error: e.message };
@@ -155,20 +194,25 @@ export function openStore(path: string, opts: { now?: () => number } = {}): Stor
     const more = rows.length > PAGE;
     const actions = rows.slice(0, PAGE).map(toAction);
     const top = more ? actions[actions.length - 1].n : (maxN.get() as { n: number }).n;
-    return { cursor: Math.max(top, since > top ? 0 : top), actions, more, rejected, changed };
+    return { cursor: Math.max(top, since > top ? 0 : top), actions: [...resent, ...actions], more, rejected, changed: added.length > 0, added };
   });
 
   const allActions = () => (db.prepare("SELECT n, id, ts, at, kind, target, ref, data, origin FROM actions ORDER BY n ASC").all() as Parameters<typeof toAction>[0][]).map(toAction);
+  // The reduced state, built on first use and advanced (after each commit) with the actions stored since.
+  let reduced: ReturnType<typeof reduce> | null = null;
 
   const store: Store = {
     epoch,
     syncActions(since, input) {
       if (!Array.isArray(input)) throw new ValidationError("actions must be a list");
-      return syncActionsTx.immediate(Number.isSafeInteger(since) && since > 0 ? since : 0, input);
+      const { added, ...result } = syncActionsTx.immediate(Number.isSafeInteger(since) && since > 0 ? since : 0, input);
+      if (reduced) for (const a of added) apply(reduced, a);
+      return result;
     },
     actionsCursor: () => (maxN.get() as { n: number }).n,
     actions: allActions,
-    state: () => reduce(allActions()),
+    history: (target) => (ofTarget.all({ $t: target }) as Parameters<typeof toAction>[0][]).map(toAction),
+    state: () => (reduced ??= reduce(allActions())),
     counts() {
       const items = Object.values((store.state() as any).items) as { live: boolean; deleted: boolean }[];
       return { live: items.filter((i) => i.live && !i.deleted).length, removed: items.filter((i) => !i.live && !i.deleted).length };
