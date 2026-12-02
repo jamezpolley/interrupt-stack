@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { applyDraft, changesFrom, parseEdited, shiftDate, shiftRowTime, canShiftLater, noteDayShift, rowTargets, isOwnRow, sideEffects, validateDraft, clockText, dateText } from "./edit.js";
+import { applyDraft, changesFrom, parseEdited, shiftDate, shiftRowTime, canShiftLater, noteDayShift, rowTargets, parseEndEdited, isOwnRow, sideEffects, validateDraft, clockText, dateText } from "./edit.js";
 
 const m = (h, min = 0) => new Date(2026, 10, 19, h, min).getTime();
 const item = (id, ts, at, removed = true, text = id) => ({ id, text, ts, at, removed, seq: 1 });
@@ -210,5 +210,22 @@ describe("editing the push time of an item still on the stack", () => {
   });
   test("changesFrom sends the new push time", () => {
     expect(changesFrom([L], { texts: {}, times: { "L:ts": m(8) } })).toEqual([{ id: "L", ts: m(8) }]);
+  });
+});
+
+describe("parseEndEdited", () => {
+  const day = (d, h, min) => new Date(2026, 11, d, h, min).getTime();
+  const start = day(2, 14, 8); // Wed
+  const now = day(3, 10, 0); // Thu morning
+  test("an end typed on a past day stays on that day", () => {
+    const orig = day(3, 9, 0);
+    expect(parseEndEdited(orig, "09:30", orig, start, now)).toBe(day(3, 9, 30));
+  });
+  test("an end that would be in the future goes to the day the stay started", () => {
+    const orig = day(3, 9, 0);
+    expect(parseEndEdited(orig, "17:00", orig, start, now)).toBe(day(2, 17, 0));
+  });
+  test("a bad clock is null", () => {
+    expect(parseEndEdited(day(3, 9, 0), "x", day(3, 9, 0), start, now)).toBeNull();
   });
 });

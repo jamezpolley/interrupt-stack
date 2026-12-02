@@ -8,7 +8,7 @@ import { createEventStream } from "./events.js";
 import { canUpdateNow, describeServerUpdate, forceRefresh, readVersionInfo, requestServerCheck, updateServerNow } from "./refresh.js";
 import { doneTodayEntries } from "./today.js";
 import { describeRow, doneRow, formatClock, formatStart, detailsTimeline, timelineOrBasic, totalText, wasEdited } from "./times.js";
-import { applyDraft, changesFrom, clockText, dateText, parseEdited, canShiftLater, noteDayShift, shiftRowTime, rowTargets, isOwnRow, sideEffectText, sideEffects, validateDraft } from "./edit.js";
+import { applyDraft, changesFrom, clockText, dateText, parseEdited, parseEndEdited, canShiftLater, noteDayShift, shiftRowTime, rowTargets, isOwnRow, sideEffectText, sideEffects, validateDraft } from "./edit.js";
 import { displayText, renderLinked } from "./links.js";
 import { reconcileList } from "./reconcile.js";
 import { formatFailure } from "./debug-text.js";
@@ -569,7 +569,7 @@ function renderDetails() {
       days.append(mk("\u22121 day", -1, "One day earlier"), next);
       tdT.appendChild(days);
       const apply = () => {
-        const ms = parseEdited(orig, clock.value, dateText(r.t));
+        const ms = tg.field === "at" ? parseEndEdited(orig, clock.value, r.t, ed.draft.times[`${owner.id}:ts`] ?? owner.ts, Date.now()) : parseEdited(orig, clock.value, dateText(r.t));
         clock.classList.toggle("bad", ms === null);
         if (ms === null) return false;
         if (ms === orig) delete ed.draft.times[key];
