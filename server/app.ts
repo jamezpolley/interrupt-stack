@@ -182,7 +182,7 @@ export function createApp(
   // Every action that touched one item (or note, or Later row), oldest first: what happened to it and when it was said and received.
   function history(id: string): Response {
     const target = parseRowId(id).itemId;
-    const actions = store.actions().filter((a) => a.target === target);
+    const actions = store.history(target);
     if (!actions.length) return json({ error: "not found" }, 404);
     return json({ id: target, epoch: store.epoch, actions });
   }

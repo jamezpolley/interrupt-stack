@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { reduce } from "../web/reduce.js";
 import { openStore, type Store } from "./store";
 
 const open: Store[] = [];
@@ -175,6 +176,83 @@ describe("the actions wire (syncActions)", () => {
     const r = s.syncActions(0, [act("a-bad1", "wobble", "s-aaaa", 1), act("a-bad2", "push", "s-aaaa", 1, { data: { text: "" } }), act("a-ok13", "push", "s-bbbb", 1, { data: { text: "fine" } }), act("a-bad4", "edit", "s-bbbb", 1, { data: { at: 99999999 }, ref: "a-ok13" })]);
     expect(Object.keys(r.rejected).sort()).toEqual(["a-bad1", "a-bad2", "a-bad4"]);
     expect(r.actions.map((a) => a.id)).toEqual(["a-ok13"]);
+  });
+
+  test("a resend of an id below the cursor is echoed back, so a second tab's pending copy is acknowledged", () => {
+    const s = mem(() => 5000);
+    const x = act("a-tabx", "push", "s-aaaa", 1000, { data: { text: "x" } });
+    s.syncActions(0, [x]); // tab A
+    s.syncActions(1, [act("a-more", "push", "s-bbbb", 1000, { data: { text: "y" } })]);
+    const b = s.syncActions(2, [x]); // tab B: cursor already past x, x still pending there
+    expect(b.actions.map((a) => a.id)).toEqual(["a-tabx"]);
+    expect(b.actions[0].n).toBe(1);
+    expect(b.cursor).toBe(2);
+    expect(b.changed).toBe(false);
+  });
+
+  test("a kind that does not fit the target is refused", () => {
+    const s = mem(() => 5000);
+    const r = s.syncActions(0, [
+      act("a-k1q", "push", "q-aaaa", 1, { data: { text: "x" } }),
+      act("a-k2n", "push", "n-aaaa", 1, { data: { text: "x" } }),
+      act("a-k3s", "note", "s-aaaa", 1, { data: { text: "x" } }),
+      act("a-k4n", "pop", "n-aaaa", 1),
+      act("a-k5n", "start", "n-aaaa", 1),
+      act("a-k6s", "later", "s-aaaa", 1, { data: { text: "x" } }),
+      act("a-k7q", "drop", "q-aaaa", 1),
+      act("a-ok1", "push", "s-bbbb", 1, { data: { text: "fine" } }),
+    ]);
+    expect(Object.keys(r.rejected).sort()).toEqual(["a-k1q", "a-k2n", "a-k3s", "a-k4n", "a-k5n", "a-k6s", "a-k7q"]);
+    expect(r.actions.map((a) => a.id)).toEqual(["a-ok1"]);
+  });
+
+  test("data is checked per kind", () => {
+    const s = mem(() => 5000);
+    const r = s.syncActions(0, [
+      act("a-d1p", "push", "s-aaaa", 1, { data: { text: "x", origin: 5 } }),
+      act("a-d2p", "push", "s-aaab", 1, { data: { text: "x", extra: 1 } }),
+      act("a-d3p", "pop", "s-aaab", 1, { data: { anything: "goes" } }),
+      act("a-ok1", "push", "s-bbbb", 1, { data: { text: "fine", origin: "s-aaaa" } }),
+      act("a-ok2", "pop", "s-bbbb", 1, { data: { synth: true } }), // a migrated action, resent after the server was replaced
+    ]);
+    expect(Object.keys(r.rejected).sort()).toEqual(["a-d1p", "a-d2p", "a-d3p"]);
+    expect(r.actions.map((a) => a.id)).toEqual(["a-ok1", "a-ok2"]);
+  });
+
+  test("a void or a time edit must point at an action this server holds, on the same target", () => {
+    const s = mem(() => 5000);
+    s.syncActions(0, [act("a-pa1", "push", "s-aaaa", 1, { data: { text: "a" } }), act("a-pb1", "push", "s-bbbb", 1, { data: { text: "b" } })]);
+    const r = s.syncActions(0, [
+      act("a-v1x", "void", "s-aaaa", 2, { ref: "a-nope" }),
+      act("a-v2x", "void", "s-aaaa", 2, { ref: "a-pb1" }),
+      act("a-v3x", "void", "s-aaaa", 2),
+      act("a-e1x", "edit", "s-aaaa", 2, { ref: "a-pb1", data: { at: 1 } }),
+      act("a-r1x", "pop", "s-aaaa", 2, { ref: "a-pa1" }),
+      act("a-po1", "pop", "s-aaaa", 2),
+      act("a-v4k", "void", "s-aaaa", 3, { ref: "a-po1" }), // an earlier action in the same batch counts
+      act("a-e2k", "edit", "s-bbbb", 3, { ref: "a-pb1", data: { at: 1 } }),
+    ]);
+    expect(Object.keys(r.rejected).sort()).toEqual(["a-e1x", "a-r1x", "a-v1x", "a-v2x", "a-v3x"]);
+    expect(r.actions.map((a) => a.id)).toEqual(["a-pa1", "a-pb1", "a-po1", "a-v4k", "a-e2k"]);
+  });
+
+  test("the state is kept, not replayed per request, and agrees with a replay of the log", () => {
+    const s = mem(() => 5000);
+    s.syncActions(0, [act("a-one1", "push", "s-aaaa", 1000, { data: { text: "x" } })]);
+    const first = s.state();
+    expect(s.state()).toBe(first);
+    s.syncActions(0, [act("a-two2", "pop", "s-aaaa", 2000), act("a-bad3", "pop", "q-aaaa", 2000)]);
+    expect(s.state()).toBe(first);
+    expect((s.state() as any).items["s-aaaa"].live).toBe(false);
+    expect(JSON.stringify(s.state())).toBe(JSON.stringify(reduce(s.actions())));
+    expect(s.counts()).toEqual({ live: 0, removed: 1 });
+  });
+
+  test("history reads one target's actions", () => {
+    const s = mem(() => 5000);
+    s.syncActions(0, [act("a-one1", "push", "s-aaaa", 1000, { data: { text: "x" } }), act("a-two2", "push", "s-bbbb", 1000, { data: { text: "y" } }), act("a-thr3", "pop", "s-aaaa", 2000)]);
+    expect(s.history("s-aaaa").map((a) => a.id)).toEqual(["a-one1", "a-thr3"]);
+    expect(s.history("s-cccc")).toEqual([]);
   });
 
   test("every device gets the others' actions back, in order", () => {

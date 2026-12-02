@@ -43,6 +43,23 @@ describe("reduce: items", () => {
     expect(s.items["s-a"].dropAction).toEqual(expect.any(String));
   });
 
+  test("a drop belongs to the stay it was made in: pushed again after the auto-pop, the item is not dropped", () => {
+    const drop = act("drop", "s-a", 150, { id: "drop1" });
+    const s = reduce([push("s-a", 100), drop, act("pop", "s-a", 200, { id: "auto-drop1" }), act("push-again", "s-a", 300)]);
+    expect(s.items["s-a"]).toMatchObject({ live: true, dropped: false });
+    expect(s.items["s-a"].dropAction).toBeUndefined();
+  });
+
+  test("the auto-popped stay still names its drop, so restoring it can void the drop", () => {
+    const s = reduce([push("s-a", 100), act("drop", "s-a", 150, { id: "drop1" }), act("pop", "s-a", 200, { id: "auto-drop1" })]);
+    expect(s.items["s-a"]).toMatchObject({ live: false, dropAction: "drop1" });
+  });
+
+  test("a drop when nothing is open is ignored", () => {
+    const s = reduce([push("s-a", 100), act("pop", "s-a", 200), act("drop", "s-a", 250), act("push-again", "s-a", 300)]);
+    expect(s.items["s-a"]).toMatchObject({ live: true, dropped: false });
+  });
+
   test("an edit of an action's time changes the effective time and the original action is untouched", () => {
     const p = push("s-a", 100);
     const pop = act("pop", "s-a", 200, { id: "pop1" });
