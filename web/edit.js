@@ -116,6 +116,18 @@ export const canShiftLater = (ms, now) => dateText(ms) < dateText(now);
 export const noteDayShift = (original, clock, dayMs, step, now) => (step > 0 && !canShiftLater(dayMs, now) ? null : shiftRowTime(original, clock, dayMs, step));
 
 /**
+ * An end time typed into the clock box, on the day shown. If that lands in the future, the end falls on the day the
+ * stay started instead (typing 17:00 for a stay begun Wednesday at 14:08, while today is Thursday morning).
+ * Falls back to the day shown when the start's day does not give a time up to now either.
+ */
+export function parseEndEdited(original, clock, dayMs, startMs, now) {
+  const shown = parseEdited(original, clock, dateText(dayMs));
+  if (shown === null || shown <= now) return shown;
+  const onStartDay = parseEdited(original, clock, dateText(startMs));
+  return onStartDay !== null && onStartDay <= now ? onStartDay : shown;
+}
+
+/**
  * A new time from what was typed: "HH:MM" or "HH:MM:SS" (24 hour), on `date` (default: the original's day).
  * Seconds are optional: left out, the original seconds (and milliseconds) are kept, even when the minute changes.
  * Typed seconds replace them (milliseconds are kept only when the typed seconds equal the original's, so confirming a
