@@ -97,6 +97,8 @@ Enter the values as plain text, with nothing after them. In Dockhand's variables
 
 ## How it works
 
+The words used here (stay, push again, drop, void, `ts` and `at`, cursor ...) are defined in [docs/glossary.md](docs/glossary.md).
+
 - Everything you do is an **action** in an append-only log (a push, a pop, a drop, a correction, a delete, an undo ...), each with two times: `ts`, when the server received it, and `at`, when you say it happened. Neither is ever changed. What you see (the stack, Done today, Later, notes) is derived from the log by one shared reducer (`web/reduce.js`), on the server and in the browser alike, so two devices acting at once never overwrite each other. The design and its reasoning are in `docs/superpowers/specs/2026-11-23-data-model-design.md`.
 - The browser keeps its own journal of actions in IndexedDB (`interrupt-stack-journal`), with the ones the server has not acknowledged marked unsent. Every action applies locally first, then syncs, one action at a time, so several changes made offline reach the server as they were made. The server announces new changes over a server-sent event stream so open devices update live.
 - If the server's database is ever replaced, clients notice (each database has an epoch ID, and the log's numbering going backwards also counts) and re-send their whole journal, which rebuilds it.
