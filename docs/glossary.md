@@ -10,7 +10,7 @@ One task on the stack, identified by an `s-` id. It keeps its id and text across
 
 ### Stack
 
-The items that are on the stack now (live, not deleted), newest push on top. `currentStack()` in `web/sync.js`; `stack` in `/api/state`.
+The items that are on the stack now (live, not deleted), newest push on top; equal push times break on the push's `n`, pending pushes above acked ones (`byTop`, `web/rows.js`). `currentStack()` in `web/sync.js`; `stack` in `/api/state`.
 
 ### Top
 
@@ -130,7 +130,7 @@ Made by the device (`a-…`, `auto-a-…` for an auto-pop; `ev-…` and `syn-…
 
 ### `n`
 
-The action's place in the log: the server's order of receipt, `INTEGER PRIMARY KEY AUTOINCREMENT`. State is always built in `n` order. Also the sync cursor. Exposed as the metric `interrupt_stack_seq`.
+The action's place in the log: the server's order of receipt, `INTEGER PRIMARY KEY AUTOINCREMENT`. State is always built in `n` order, and rows with equal start times are ordered by it (`startN`). Also the sync cursor. Exposed as the metric `interrupt_stack_seq`.
 
 ### Cursor
 
@@ -191,6 +191,10 @@ A flat record the screens and `/api/state` read, made from the reducer's state b
 ### `startAction` / `endAction`
 
 On an item row, the ids of the actions that start and end that stay: what a time edit's `ref` points at.
+
+### `startN`
+
+On every row, the `n` of the action that started it (the stay's push, the `note`, the `later`); null while that action is pending. The tie-break in `byTop`.
 
 ### `synth`
 
@@ -253,7 +257,7 @@ Places where one word means two things, or one thing has two words. Each has a r
 1. **`ts` and `at` mean different things on actions and on rows.** On an action (`server/actions.ts:5`, `web/reduce.js:3`) `ts` is server receipt and `at` the person's time. On an item row (`web/rows.js:35-36`) `ts` is the stay's start and `at` its end, both the person's (effective) times; `/api/state` and `/api/day` filter and sort on those (`server/app.ts:167-178`). The edit code follows the row meaning (`web/sync.js:128,138-139`, `web/edit.js:15-19,30-31`, `web/notes.js:36,43`), and `web/times.js` reads `x.ts`/`x.at` as start/end throughout. Recommend: keep `ts`/`at` for actions only; rename row fields `startAt`/`endAt` (notes: `at`).
 2. **Pending actions carry the device clock in `ts`.** `web/journal.js:7,205` stamps `ts = now` on the device; `web/journal.js:82` sorts pending by it, and `editedTs` (`web/rows.js:17`) reads `a.ts`, so `edited_at` changes value when an edit is acked. Recommend: `ts` is only ever the server's; pending actions have none (order them by when they were appended).
 3. **`queueRows` and `noteRows` duplicate or rename times.** `web/rows.js:53` sets `ts: q.at, at: q.at`; `web/rows.js:61` puts the note's person time in `ts`, while the reducer's note has both `at` and a server `ts` (`web/reduce.js:86,94`). Recommend: one field, `at`, for the person's time on both.
-4. **`seq: 0` is a dead field.** `web/rows.js:38,53,61`. A leftover of the legacy `seq` counter (`server/store.ts:53,69`), replaced by `n`. Recommend: drop it, or carry the start action's `n` for the tie-break the spec asks for.
+4. **`seq: 0` was a dead field.** Resolved (#57): rows carry `startN` instead, and ties in stack, Later and note order break on it.
 5. **`n` is exposed as `interrupt_stack_seq`.** `server/app.ts:72-74`. Recommend: call the log's counter `n` (or "cursor") everywhere.
 6. **Two kinds of `origin`.** Resolved (#56): `origin` is the device that sent an action; the item a push was made from is `data.from`. Old pushes' `data.origin` and the legacy `items.origin` column are read as `from`.
 7. **Interval vs stay.** The reducer and spec say `intervals` (`web/reduce.js:72-78`, spec section 2); rows, the README and the UI say stay (`web/rows.js:3-4`, `web/app.js:553-556`). Recommend: "stay" in prose and UI; it is fine for `intervals` to stay as the reducer's field name if this glossary records that they are the same thing.
