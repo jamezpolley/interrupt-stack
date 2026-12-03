@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { copyFileSync, existsSync } from "node:fs";
-import { apply, reduce } from "../web/reduce.js";
+import { apply, popBeforePush, reduce } from "../web/reduce.js";
 import { CREATE_ACTIONS, convertLegacy, makeRecorder, toAction, type Action } from "./actions";
 
 export type { Action };
@@ -169,6 +169,8 @@ export function openStore(path: string, opts: { now?: () => number } = {}): Stor
       const r = stored(x.ref as string);
       if (!r) throw new ValidationError("ref names no known action");
       if (r.target !== x.target) throw new ValidationError("ref names an action on another target");
+      if (x.kind === "edit" && x.target[0] === "s" && popBeforePush(store.history(x.target), { id: x.id, kind: "edit", target: x.target, ref: x.ref, data: d }))
+        throw new ValidationError("a stay cannot end before it started");
     }
     return { id: x.id, at: x.at as number, kind: x.kind, target: x.target, ref: (x.ref as string | null | undefined) ?? null, data: data === null ? null : d };
   }
