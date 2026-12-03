@@ -105,7 +105,7 @@ Derived, never edited, rebuildable from the log by one function (and tested to e
 tables):
 
 ```sql
-items      (id PK, text, deleted, origin, last_n)            -- current state per item
+items      (id PK, text, deleted, from, last_n)              -- current state per item
 intervals  (item_id, k, start_n, start_at, start_ts,
             end_n, end_at, end_ts, end_kind)                  -- one row per time on the stack
 notes      (id PK, text, at, ts, removed, last_n)

@@ -62,7 +62,7 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 ## The log
 
-**Action.** One thing the person did, recorded once and never changed: `{n, id, ts, at, kind, target, ref?, data?, origin?}`. Stored in the `actions` table (`server/actions.ts`), and in the browser journal.
+**Action.** One thing the person did, recorded once and never changed: `{n, id, ts, at, kind, target, ref?, data?, origin?}`. Stored in the `actions` table (`server/actions.ts`), and in the browser journal. `origin` is the **device id** of the device that sent it; actions sent before devices had ids, or by an older copy of the app, have none.
 
 **Action log (the log).** The append-only `actions` table, the only source of truth. Everything shown is derived from it. Columns in `server/actions.ts`, `CREATE_ACTIONS`.
 
@@ -71,6 +71,8 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 **`n`.** The action's place in the log: the server's order of receipt, `INTEGER PRIMARY KEY AUTOINCREMENT`. State is always built in `n` order. Also the sync cursor. Exposed as the metric `interrupt_stack_seq`.
 
 **Cursor.** The highest `n` a device has received. Sent with each sync; the server answers with every action above it (`syncActions`, `server/store.ts`; called `since` inside the server).
+
+**Device id.** A device's own id (`d-...`), made once and kept in the journal's `meta` store (`web/journal.js`, `web/idb.js`). Sent as `device` with each sync; the server stores it as each new action's `origin`.
 
 **Epoch.** A random id for the server's database (`meta.epoch`). If it changes, or the cursor goes backwards, the device treats the database as replaced and re-sends its whole journal (`web/journal.js`, `pass`).
 
@@ -86,7 +88,7 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 **`ref`.** On an `edit` (time) or a `void`: the id of the earlier action it corrects or cancels.
 
-**`data`.** The action's JSON payload: `text` (push, later, note, text edit), `at` (time edit), `origin` (push made from another item), `synth` (converted guess).
+**`data`.** The action's JSON payload: `text` (push, later, note, text edit), `at` (time edit), `from` (push made from another item; pushes recorded before the rename carry `origin`, which the reducer still reads, and the legacy `items.origin` column means the same), `synth` (converted guess).
 
 **Reducer.** `reduce` and `apply` in `web/reduce.js`: turns the log into state (`{log, seen, items, notes, queue}`). The same file runs on the server and in the browser.
 
@@ -135,7 +137,7 @@ Places where one word means two things, or one thing has two words. Each has a r
 3. **`queueRows` and `noteRows` duplicate or rename times.** `web/rows.js:53` sets `ts: q.at, at: q.at`; `web/rows.js:61` puts the note's person time in `ts`, while the reducer's note has both `at` and a server `ts` (`web/reduce.js:86,94`). Recommend: one field, `at`, for the person's time on both.
 4. **`seq: 0` is a dead field.** `web/rows.js:38,53,61`. A leftover of the legacy `seq` counter (`server/store.ts:53,69`), replaced by `n`. Recommend: drop it, or carry the start action's `n` for the tie-break the spec asks for.
 5. **`n` is exposed as `interrupt_stack_seq`.** `server/app.ts:72-74`. Recommend: call the log's counter `n` (or "cursor") everywhere.
-6. **Two kinds of `origin`.** `Action.origin` / the `actions.origin` column is the device that made the action (`server/actions.ts:8,20`; spec section 2), but the sync path never sets it (`server/store.ts:186`), so it is always NULL for new actions. `data.origin` on a push is the item this one was made from (`server/actions.ts:62`, `web/sync.js:71-72,79`, `web/reduce.js:51`, `web/rows.js:41`), as is the legacy `items.origin` (`server/store.ts:58-59`). Recommend: `origin` means device; rename the lineage field (for example `data.from`).
+6. **Two kinds of `origin`.** Resolved (#56): `origin` is the device that sent an action; the item a push was made from is `data.from`. Old pushes' `data.origin` and the legacy `items.origin` column are read as `from`.
 7. **Interval vs stay.** The reducer and spec say `intervals` (`web/reduce.js:72-78`, spec section 2); rows, the README and the UI say stay (`web/rows.js:3-4`, `web/app.js:522-523`). Recommend: "stay" in prose and UI; it is fine for `intervals` to stay as the reducer's field name if this glossary records that they are the same thing.
 8. **"Drop" means three things.** A stack `drop` action that flags a buried item (`web/sync.js:100-110`); the Later **Drop** button, which is a `dequeue` (`web/queue.js:48-51`); and the timeline row kind `dropped`, which is computed from times and means "ended from underneath something still on top", whether or not a `drop` action exists (`web/times.js:52,74-79,171`). The CSS class `drop` is also on the **Details** buttons (`web/app.js:100,146`). Recommend: "drop" for the stack action only; call the Later one "remove" on screen or in code consistently, and rename the timeline kind (for example `ended-under`).
 9. **"Restore" was retired but is still the code's word for undo.** Spec decision 5 (`docs/superpowers/specs/2026-11-23-data-model-design.md:327`) retires it; `restore()` remains in `web/sync.js:113`, `web/queue.js:54`, `web/notes.js:56`, and is called from `web/app.js:668-669`. Recommend: "undo" (`void`, `requeue`, `undelete` underneath).

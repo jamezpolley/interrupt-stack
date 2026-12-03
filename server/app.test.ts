@@ -38,6 +38,15 @@ describe("the sync call", () => {
     expect((await (await sync([], 1)).json()).actions).toEqual([]);
   });
 
+  test("the device id in the envelope is stored as each action's origin; an older client that sends none still syncs", async () => {
+    const send = (body: unknown) => app.fetch(new Request("http://t/api/sync", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+    const a = await (await send({ cursor: 0, device: "d-phone01", actions: [push("s-aaaa")] })).json();
+    expect(a.actions[0].origin).toBe("d-phone01");
+    const b = await (await send({ cursor: 1, actions: [push("s-bbbb")] })).json();
+    expect(b.actions[0].origin).toBeUndefined();
+    expect((await send({ cursor: 0, device: "bad id!", actions: [] })).status).toBe(400);
+  });
+
   test("a copy of the app that still sends rows is told to reload, not served", async () => {
     const res = await app.fetch(new Request("http://t/api/sync", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cursor: 0, changes: { items: {} } }) }));
     expect(res.status).toBe(400);

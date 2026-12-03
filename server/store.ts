@@ -27,7 +27,7 @@ export interface Store {
    * The one sync call: stores each action a device sends (stamping `ts`, clamping `at` to it, ignoring an id it already
    * has) and returns every action above `cursor`.
    */
-  syncActions(cursor: number, input: unknown[]): ActionsSyncResult;
+  syncActions(cursor: number, input: unknown[], device?: string | null): ActionsSyncResult;
   /** The highest `n` in the actions log: the cursor of the actions wire. */
   actionsCursor(): number;
   /** The append-only log of actions (the source of truth), oldest first. */
@@ -117,7 +117,7 @@ export function openStore(path: string, opts: { now?: () => number } = {}): Stor
   const isStr = (v: unknown) => typeof v === "string";
   const isBool = (v: unknown) => typeof v === "boolean";
   const DATA: Record<string, Record<string, (v: unknown) => boolean>> = {
-    push: { text: isStr, origin: isStr, synth: isBool },
+    push: { text: isStr, from: isStr, origin: isStr, synth: isBool }, // `origin` is what older clients call `from`
     later: { text: isStr, synth: isBool },
     note: { text: isStr, synth: isBool },
     edit: { text: isStr, at: () => true, synth: isBool }, // `at` is checked below
@@ -158,6 +158,10 @@ export function openStore(path: string, opts: { now?: () => number } = {}): Stor
     if (x.kind === "edit" && !("text" in d) && !("at" in d)) throw new ValidationError("an edit must change the text or a time");
     if (x.kind === "edit" && "at" in d && x.ref == null) throw new ValidationError("a time edit must point at an action");
     if (typeof d.at === "number") d.at = Math.min(d.at, now);
+    if (x.kind === "push" && "origin" in d) {
+      d.from ??= d.origin;
+      delete d.origin;
+    }
     if (x.kind === "void" && x.ref == null) throw new ValidationError("a void must point at an action");
     if (x.ref != null) {
       if (x.kind !== "void" && x.kind !== "edit") throw new ValidationError("only a void or an edit points at an action");
@@ -169,7 +173,7 @@ export function openStore(path: string, opts: { now?: () => number } = {}): Stor
     return { id: x.id, at: x.at as number, kind: x.kind, target: x.target, ref: (x.ref as string | null | undefined) ?? null, data: data === null ? null : d };
   }
 
-  const syncActionsTx = db.transaction((since: number, input: unknown[]): ActionsSyncResult & { added: Action[] } => {
+  const syncActionsTx = db.transaction((since: number, input: unknown[], device: string | null): ActionsSyncResult & { added: Action[] } => {
     const now = clock();
     const rejected: Record<string, { error: string }> = {};
     const added: Action[] = [];
@@ -183,7 +187,7 @@ export function openStore(path: string, opts: { now?: () => number } = {}): Stor
           continue;
         }
         const a = checkAction(raw, now);
-        rec.put(a.id, a.kind, a.target, now, a.at, a.data, a.ref ?? null);
+        rec.put(a.id, a.kind, a.target, now, a.at, a.data, a.ref ?? null, device);
         added.push(toAction(stored(a.id)!));
       } catch (e) {
         if (!(e instanceof ValidationError)) throw e;
@@ -203,9 +207,9 @@ export function openStore(path: string, opts: { now?: () => number } = {}): Stor
 
   const store: Store = {
     epoch,
-    syncActions(since, input) {
+    syncActions(since, input, device = null) {
       if (!Array.isArray(input)) throw new ValidationError("actions must be a list");
-      const { added, ...result } = syncActionsTx.immediate(Number.isSafeInteger(since) && since > 0 ? since : 0, input);
+      const { added, ...result } = syncActionsTx.immediate(Number.isSafeInteger(since) && since > 0 ? since : 0, input, device);
       if (reduced) for (const a of added) apply(reduced, a);
       return result;
     },

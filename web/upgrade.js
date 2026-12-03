@@ -7,7 +7,7 @@
 export function actionsFromRows({ items = [], queue = [], notes = [] }) {
   const out = [];
   for (const r of items) {
-    out.push({ id: `imp-${r.id}-push`, kind: "push", target: r.id, at: r.ts, data: { text: r.text, ...(r.origin ? { origin: r.origin } : {}) } });
+    out.push({ id: `imp-${r.id}-push`, kind: "push", target: r.id, at: r.ts, data: { text: r.text, ...(r.origin ? { from: r.origin } : {}) } });
     if (r.removed) out.push({ id: `imp-${r.id}-pop`, kind: "pop", target: r.id, at: Number.isFinite(r.at) ? r.at : r.ts });
     if (r.deleted) out.push({ id: `imp-${r.id}-delete`, kind: "delete", target: r.id, at: r.ts });
   }

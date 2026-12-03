@@ -24,10 +24,12 @@ async function readJson(res) {
   }
 }
 
+const newDevice = () => `d-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 const newId = () => `a-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8).padEnd(6, "0")}`;
 
 /**
- * `storage`: `{ load() -> {actions, cursor, epoch}, putAction(a), deleteAction(id), setCursor(n), setEpoch(e) }`.
+ * `storage`: `{ load() -> {actions, cursor, epoch, device}, putAction(a), deleteAction(id), setCursor(n), setEpoch(e), setDevice(d) }`.
+ * `device` is this device's own id, made once and kept; the server records it as the origin of each action sent.
  * `local` is the static version: nothing is sent anywhere, so every action stays pending-free and there is no network use.
  */
 export function createJournal({ storage, fetch, now = () => Date.now(), online = () => true, onChange = () => {}, onStatus = () => {}, local = false, makeId = newId }) {
@@ -35,6 +37,7 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
   let pending = []; // local actions the server has not acknowledged, in the order they were made
   let cursor = 0;
   let epoch = null;
+  let device = null;
   let state = local ? "local" : "syncing";
   let lastFailure = null;
   let lastError = null;
@@ -103,6 +106,11 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
       }
       cursor = saved?.cursor ?? 0;
       epoch = saved?.epoch ?? null;
+      device = saved?.device ?? null;
+      if (!device) {
+        device = newDevice();
+        await safe(() => storage.setDevice?.(device));
+      }
       for (const a of saved?.actions ?? []) {
         if (a.sent === false) pending.push(a);
         else acked.set(a.id, a);
@@ -124,7 +132,7 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
     try {
       const batch = pending.slice(0, BATCH);
       const wire = batch.map(({ id, at, kind, target, ref, data }) => ({ id, at, kind, target, ...(ref ? { ref } : {}), ...(data ? { data } : {}) }));
-      const res = await fetch(SYNC_URL, { redirect: "manual", method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ epoch, cursor, actions: wire }) });
+      const res = await fetch(SYNC_URL, { redirect: "manual", method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ epoch, cursor, device, actions: wire }) });
       assertUsable(res);
       const data = await readJson(res);
 
