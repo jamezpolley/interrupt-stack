@@ -19,45 +19,68 @@ function editedTs(acts, ids) {
 }
 
 /** One row per stay of every item. */
-export function itemRows(state) {
+export const itemRows = (state) => Object.values(state.items).flatMap((it) => itemStays(state, it));
+
+/** One row per stay of one item. */
+export function itemStays(state, it) {
   const out = [];
-  for (const it of Object.values(state.items)) {
-    const acts = state.log[it.id] ?? [];
-    it.intervals.forEach((iv, k) => {
-      const ended = !!iv.end;
-      const edited = editedTs(acts, new Set([iv.start.action, iv.end?.action]));
-      out.push({
-        id: rowId(it.id, k),
-        itemId: it.id,
-        k,
-        stays: it.intervals.length,
-        text: it.text,
-        ts: iv.start.at,
-        at: ended ? iv.end.at : iv.start.at,
-        removed: ended,
-        seq: 0,
-        startAction: iv.start.action,
-        ...(ended ? { endAction: iv.end.action } : {}),
-        ...(it.origin && k === 0 ? { origin: it.origin } : {}),
-        ...(edited !== null ? { edited_at: edited } : {}),
-        ...(it.deleted ? { deleted: true } : {}),
-        ...(!ended && it.dropped ? { dropped: true, dropAction: it.dropAction } : {}),
-      });
+  const acts = state.log[it.id] ?? [];
+  it.intervals.forEach((iv, k) => {
+    const ended = !!iv.end;
+    const edited = editedTs(acts, new Set([iv.start.action, iv.end?.action]));
+    out.push({
+      id: rowId(it.id, k),
+      itemId: it.id,
+      k,
+      stays: it.intervals.length,
+      text: it.text,
+      ts: iv.start.at,
+      at: ended ? iv.end.at : iv.start.at,
+      removed: ended,
+      seq: 0,
+      startAction: iv.start.action,
+      ...(ended ? { endAction: iv.end.action } : {}),
+      ...(it.origin && k === 0 ? { origin: it.origin } : {}),
+      ...(edited !== null ? { edited_at: edited } : {}),
+      ...(it.deleted ? { deleted: true } : {}),
+      ...(!ended && it.dropped ? { dropped: true, dropAction: it.dropAction } : {}),
     });
-  }
+  });
   return out;
 }
 
 /** The Later queue's rows. */
-export function queueRows(state) {
-  return Object.values(state.queue).map((q) => ({ id: q.id, text: q.text, ts: q.at, at: q.at, removed: q.removed, started: q.started, seq: 0 }));
-}
+export const queueRows = (state) => Object.values(state.queue).map(queueRow);
+export const queueRow = (q) => ({ id: q.id, text: q.text, ts: q.at, at: q.at, removed: q.removed, started: q.started, seq: 0 });
 
 /** The notes' rows. */
-export function noteRows(state) {
-  return Object.values(state.notes).map((n) => {
-    const acts = state.log[n.id] ?? [];
-    const edited = editedTs(acts, new Set([n.action]));
-    return { id: n.id, text: n.text, ts: n.at, removed: n.removed, seq: 0, action: n.action, ...(edited !== null ? { edited_at: edited } : {}) };
-  });
+export const noteRows = (state) => Object.values(state.notes).map((n) => noteRow(state, n));
+export function noteRow(state, n) {
+  const acts = state.log[n.id] ?? [];
+  const edited = editedTs(acts, new Set([n.action]));
+  return { id: n.id, text: n.text, ts: n.at, removed: n.removed, seq: 0, action: n.action, ...(edited !== null ? { edited_at: edited } : {}) };
+}
+
+/**
+ * The rows of one table of the journal's state (`items`, `notes` or `queue`), indexed by id. `rowsOf(state, x)` gives the
+ * rows of one entry; they are derived again only for entries the reducer has projected anew since.
+ */
+export function rowView(journal, table, rowsOf) {
+  const derived = new WeakMap(); // projected entry -> its rows
+  let cache = null;
+  const current = () => {
+    const rev = journal.revision();
+    if (cache?.rev !== rev) {
+      const st = journal.state();
+      const rows = [];
+      for (const x of Object.values(st[table])) {
+        let r = derived.get(x);
+        if (!r) derived.set(x, (r = rowsOf(st, x)));
+        rows.push(...r);
+      }
+      cache = { rev, rows, byId: new Map(rows.map((r) => [r.id, r])) };
+    }
+    return cache;
+  };
+  return { rows: () => current().rows, row: (id) => current().byId.get(id) ?? null };
 }

@@ -1,17 +1,11 @@
 // Notes: a short text entry with a time. A view over the journal's state, never on the stack and never "on top".
-import { noteRows } from "./rows.js";
+import { noteRow, rowView } from "./rows.js";
 
 export const MAX_TEXT = 200;
 
 export function createNotes({ stack, now = () => Date.now(), onChange = () => {} }) {
   const journal = stack.journal;
-  let cache = null;
-  const rows = () => {
-    const st = journal.state();
-    if (cache?.st !== st) cache = { st, rows: noteRows(st) };
-    return cache.rows;
-  };
-  const get = (id) => rows().find((n) => n.id === id) ?? null;
+  const { rows, row: get } = rowView(journal, "notes", (st, n) => [noteRow(st, n)]);
 
   return {
     async start() {
