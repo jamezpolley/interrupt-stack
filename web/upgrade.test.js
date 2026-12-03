@@ -12,13 +12,9 @@ afterEach(() => {
   while (cleanup.length) cleanup.pop()();
 });
 
-// An old row storage (the shape legacy-sync.js uses) holding some rows and a list of ids not yet sent.
+// An old row storage (read-only, as idb.js openStorage is) holding some rows and a list of ids not yet sent.
 const oldStorage = (items = [], dirty = []) => ({
   load: async () => ({ items: items.map((i) => ({ ...i })), dirty: [...dirty], cursor: 0, epoch: null }),
-  putItem: async (i) => void items.push({ ...i }),
-  setDirty: async (d) => void (dirty = [...d]),
-  setCursor: async () => {},
-  setEpoch: async () => {},
 });
 const meta = () => {
   const m = new Map();

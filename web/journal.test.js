@@ -46,10 +46,11 @@ function memStorage() {
 function world(serverNow) {
   const server = { current: newServer(serverNow) };
   const mkClient = (opts = {}) => {
-    const ctl = { online: true, loseReply: false };
+    const ctl = { online: true, loseReply: false, calls: 0 };
     const storage = opts.storage ?? memStorage();
     const statuses = [];
     const fetch = async (path, init = {}) => {
+      ctl.calls++;
       if (!ctl.online) throw new TypeError("network down");
       const res = await server.current.app.fetch(new Request("http://t" + path, init));
       if (ctl.loseReply) {
@@ -143,6 +144,37 @@ describe("the journal and the stack over it", () => {
     expect(w.server.current.store.actions()).toHaveLength(1);
     expect(a.sync.status().pending).toBe(0);
     expect(texts(a)).toEqual(["once"]);
+  });
+
+  test("the stream's counter: a sync is skipped only when it equals the cursor and nothing is waiting to be sent", async () => {
+    const w = world();
+    const a = await started(w.mkClient());
+    const b = await started(w.mkClient());
+    await a.sync.push("from a");
+    await a.sync.syncNow();
+    const calls = () => a.ctl.calls;
+    let before = calls();
+    await a.sync.journal.syncIfBehind(1); // a's own change coming back
+    expect(calls()).toBe(before);
+    await b.sync.push("from b");
+    await b.sync.syncNow();
+    await a.sync.journal.syncIfBehind(2);
+    expect(calls()).toBe(before + 1);
+    expect(texts(a).sort()).toEqual(["from a", "from b"]);
+    before = calls();
+    await a.sync.journal.syncIfBehind(1); // lower than the cursor: the database may have been replaced
+    expect(calls()).toBe(before + 1);
+    a.ctl.online = false;
+    await a.sync.push("waiting");
+    await a.sync.syncNow();
+    a.ctl.online = true;
+    before = calls();
+    await a.sync.journal.syncIfBehind(2); // equal, but something is waiting
+    expect(calls()).toBe(before + 1);
+    expect(a.sync.status().pending).toBe(0);
+    before = calls();
+    await a.sync.journal.syncIfBehind("x"); // not a number: sync
+    expect(calls()).toBe(before + 1);
   });
 
   test("swap pops the top and pushes the new one as one change", async () => {

@@ -97,7 +97,7 @@ export function createApp(
       }
     }
   };
-  // The one stream event is `sync`: the log's counter moved, so run a sync.
+  // The one stream event is `sync`, carrying the log's counter: a device whose cursor is already there skips the sync.
   const syncEvent = () => `event: sync\ndata: ${store.actionsCursor()}\n\n`;
   const openingEvent = () => enc.encode(syncEvent());
 
@@ -198,7 +198,8 @@ export function createApp(
     if (data.actions.length > MAX_SYNC_CHANGES) return json({ error: "too many changes" }, 413);
     // `device` is the sending device's own id, stored as each new action's origin. Older clients send none.
     if (data.device !== undefined && (typeof data.device !== "string" || !/^[A-Za-z0-9_-]{4,64}$/.test(data.device))) return json({ error: "invalid device" }, 400);
-    const since = Number.isSafeInteger(data.cursor) && data.cursor > 0 ? data.cursor : 0;
+    // A cursor from another database (a device holding an older epoch) means nothing here: answer from the start.
+    const since = typeof data.epoch === "string" && data.epoch !== store.epoch ? 0 : data.cursor;
     const { changed, ...result } = store.syncActions(since, data.actions, data.device ?? null);
     if (changed) notify();
     return json({ epoch: store.epoch, ...result });
