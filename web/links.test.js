@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { displayText, linkify } from "./links.js";
+import { displayText, hasLink, linkify } from "./links.js";
 
 const VELLUM = "vellum://note/sRoTnKcja0ay/Forward-email-from-Emanuele-Muratore-to-Ben?vault=NQfSGsXwYMeC";
 const text = (t) => ({ type: "text", text: t });
@@ -129,5 +129,14 @@ describe("displayText", () => {
   });
   test("no link, no change", () => {
     expect(displayText("Plain task")).toBe("Plain task");
+  });
+});
+
+describe("hasLink", () => {
+  test("is true when the text has an address and false otherwise", () => {
+    expect(hasLink("Read https://example.com/x today")).toBe(true);
+    expect(hasLink("No address here")).toBe(false);
+    expect(hasLink("javascript:alert(1)")).toBe(false);
+    expect(hasLink("")).toBe(false);
   });
 });

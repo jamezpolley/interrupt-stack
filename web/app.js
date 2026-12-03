@@ -9,7 +9,7 @@ import { canUpdateNow, describeServerUpdate, forceRefresh, readVersionInfo, requ
 import { doneTodayEntries } from "./today.js";
 import { describeRow, doneRow, formatClock, formatStart, detailsTimeline, timelineOrBasic, totalText, wasEdited } from "./times.js";
 import { applyDraft, changesFrom, clockText, dateText, parseEdited, parseEndEdited, canShiftLater, noteDayShift, shiftRowTime, rowTargets, isOwnRow, sideEffectText, sideEffects, validateDraft } from "./edit.js";
-import { displayText, renderLinked } from "./links.js";
+import { displayText, hasLink, renderLinked } from "./links.js";
 import { reconcileList } from "./reconcile.js";
 import { formatFailure } from "./debug-text.js";
 import { buildDebugData, readJournal, readStorage } from "./debug-data.js";
@@ -207,14 +207,39 @@ function doneRowCreate() {
   return document.createElement("li");
 }
 
-function makeDoneBody(li, isButton) {
-  const body = document.createElement(isButton ? "button" : "div");
+// How a Done today row is built. A row without links is one <button>. A row whose text has links cannot be (a link inside a
+// button is invalid and not clickable), so it is a div that opens the details when clicked anywhere but on a link, and from the
+// keyboard when the row itself has focus. A row with nothing to open is a plain div.
+function rowKind(text, openable) {
+  return !openable ? "plain" : hasLink(text) ? "link" : "button";
+}
+
+function makeRowBody(kind, open) {
+  const body = document.createElement(kind === "button" ? "button" : "div");
   body.className = "done-body";
-  if (isButton) {
+  if (kind === "button") {
     body.type = "button";
     body.setAttribute("aria-haspopup", "dialog");
-    body.addEventListener("click", () => openDetails(li._item.id));
+    body.addEventListener("click", open);
+  } else if (kind === "link") {
+    body.classList.add("openable");
+    body.tabIndex = 0;
+    body.setAttribute("aria-haspopup", "dialog");
+    body.addEventListener("click", (ev) => {
+      if (!ev.target.closest("a")) open();
+    });
+    body.addEventListener("keydown", (ev) => {
+      if (ev.target === body && (ev.key === "Enter" || ev.key === " ")) {
+        ev.preventDefault();
+        open();
+      }
+    });
   }
+  return body;
+}
+
+function makeDoneBody(li, kind) {
+  const body = makeRowBody(kind, () => openDetails(li._item.id));
   const tx = document.createElement("span");
   tx.className = "item-text";
   const start = document.createElement("span");
@@ -231,12 +256,13 @@ function makeDoneBody(li, isButton) {
 
 function doneRowUpdate(li, { it, row, edited, openable }) {
   li._item = it;
-  const isButton = openable; // every finished entry opens its details, even one with no timeline to derive, so it can be corrected
-  if (li._isButton !== isButton) {
+  const kind = rowKind(it.text, openable); // every finished entry opens its details, even one with no timeline to derive, so it can be corrected
+  const isButton = kind !== "plain";
+  if (li._kind !== kind) {
     const hadFocus = li.contains(document.activeElement);
-    const body = makeDoneBody(li, isButton);
+    const body = makeDoneBody(li, kind);
     li.replaceChildren(body);
-    li._isButton = isButton;
+    li._kind = kind;
     li._body = body;
     if (hadFocus && isButton) body.focus({ preventScroll: true });
   }
@@ -246,14 +272,14 @@ function doneRowUpdate(li, { it, row, edited, openable }) {
   const { tx, start, end, dur } = li._parts;
   const sig = `${it.text}\u0000${edited ? "edited" : ""}`;
   if (li._sig !== sig) {
-    renderLinked(tx, it.text, { links: false }); // inside a button: the same label as plain text
+    renderLinked(tx, it.text, { links: kind === "link" }); // inside a button: the same label as plain text
     if (edited) {
       const mark = document.createElement("small");
       mark.className = "edited-tag";
       mark.textContent = " edited";
       tx.appendChild(mark);
     }
-    if (isButton) body.setAttribute("aria-label", `Details for ${displayText(it.text)}`);
+    if (kind === "button") body.setAttribute("aria-label", `Details for ${displayText(it.text)}`);
     li._sig = sig;
   }
   setText(start, row.start);
@@ -306,13 +332,8 @@ function render() {
 // A note in Done today: one time (in the Ended column; the Started column stays empty), a dash for the duration, a quiet
 // "note" label. Tapping it opens a small panel to change its text and time.
 // A note row in Done today: a button that opens the note panel. Built once, then updated in place like the item rows.
-function noteRowCreate() {
-  const li = document.createElement("li");
-  const body = document.createElement("button");
-  body.type = "button";
-  body.className = "done-body";
-  body.setAttribute("aria-haspopup", "dialog");
-  body.addEventListener("click", () => openNote(li._note.id));
+function makeNoteBody(li, kind) {
+  const body = makeRowBody(kind, () => openNote(li._note.id));
   const tx = document.createElement("span");
   tx.className = "item-text";
   const start = document.createElement("span");
@@ -323,23 +344,35 @@ function noteRowCreate() {
   dur.className = "item-age";
   dur.textContent = "\u2014";
   body.append(tx, start, time, dur);
-  li.appendChild(body);
   li._parts = { body, tx, time };
-  return li;
+  li._kind = kind;
+  li._sig = null;
+  return body;
+}
+
+function noteRowCreate() {
+  return document.createElement("li");
 }
 
 function noteRowUpdate(li, n) {
   li._note = n;
+  const kind = rowKind(n.text, true);
+  if (li._kind !== kind) {
+    const hadFocus = li.contains(document.activeElement);
+    const fresh = makeNoteBody(li, kind);
+    li.replaceChildren(fresh);
+    if (hadFocus) fresh.focus({ preventScroll: true });
+  }
   const { body, tx, time } = li._parts;
   body.dataset.noteId = n.id;
   const sig = `${n.text}\u0000${n.edited_at != null ? "edited" : ""}`;
   if (li._sig !== sig) {
-    renderLinked(tx, n.text, { links: false });
+    renderLinked(tx, n.text, { links: kind === "link" });
     const tag = document.createElement("small");
     tag.className = "note-tag";
     tag.textContent = n.edited_at != null ? "note, edited" : "note";
     tx.appendChild(tag);
-    body.setAttribute("aria-label", `Note: ${displayText(n.text)}. Edit`);
+    if (kind === "button") body.setAttribute("aria-label", `Note: ${displayText(n.text)}. Edit`);
     li._sig = sig;
   }
   setText(time, formatStart(n.ts, Date.now()));
