@@ -57,6 +57,11 @@ export function linkify(text) {
   return out;
 }
 
+/** Whether the text has any link in it. */
+export function hasLink(text) {
+  return linkify(text).some((s) => s.type === "link");
+}
+
 /** The text as people read it where links cannot be clickable: each link shown as "Label ↗". */
 export function displayText(text) {
   return linkify(text).map((s) => (s.type === "link" ? `${s.label} ${ARROW}` : s.text)).join("");
