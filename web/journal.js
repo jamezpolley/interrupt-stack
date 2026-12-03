@@ -7,8 +7,9 @@
 // A local action is stamped at once with this device's clock (`ts` = `at` = now) and is *pending* until the server
 // answers with it again, carrying the server's `ts` and its place in the log (`n`). The state is always the reduction of
 // the acknowledged actions in `n` order followed by the pending ones in the order they were made, so another device's
-// action that arrives later but sits earlier in the log slots into its place.
-import { reduce } from "./reduce.js";
+// action that arrives later but sits earlier in the log slots into its place. The state is advanced in place: an append is
+// applied onto it, and an acknowledgement rebuilds only the targets it touches (see `refresh`).
+import { apply, reduce, retarget } from "./reduce.js";
 import { BATCH, SYNC_URL, SyncFailure, assertUsable, describeResponse } from "./net.js";
 
 async function readJson(res) {
@@ -41,7 +42,8 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
   let running = null;
   let rerun = false;
   let loaded = null;
-  let view = null; // the reduced state, rebuilt when the journal changes
+  let view = null; // the reduced state, advanced as the journal changes; null until first asked for
+  let revision = 0; // bumped on every change to the state, so views know when to look again
   const refused = []; // actions the server refused: { id, kind, target, error }, for the Debug panel; they are dropped
 
   const status = () => ({ state, pending: pending.length, ...(!local && epoch === null ? { neverSynced: true } : {}), ...(lastError && state !== "syncing" ? { error: lastError } : {}), ...(storageFailed ? { storageFailed: true } : {}) });
@@ -60,9 +62,35 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
   }
 
   const ordered = () => [...[...acked.values()].sort((a, b) => a.n - b.n), ...pending];
-  const invalidate = () => (view = null);
-  /** The state the reducer derives from everything this device knows. Cached until the journal changes. */
+  const invalidate = () => ((view = null), revision++);
+  /** The state the reducer derives from everything this device knows. */
   const stateNow = () => (view ??= reduce(ordered()));
+
+  // Bring the state up to date for the targets in `touched` (target -> ids newly acknowledged or dropped there), once
+  // `acked` and `pending` hold the change. A target whose actions only grew at the end has them applied; any other
+  // (a pending action acknowledged, so its `ts` and place change) is rebuilt from its own actions alone.
+  function refresh(touched) {
+    revision++;
+    if (!view) return;
+    const pendingAt = new Map(pending.map((p, i) => [p.id, i]));
+    const place = (a) => (pendingAt.has(a.id) ? [1, pendingAt.get(a.id)] : [0, a.n]);
+    for (const [t, ids] of touched) {
+      const old = view.log[t] ?? [];
+      const all = new Set([...old.map((a) => a.id), ...ids]);
+      const acts = [];
+      for (const id of all) {
+        const a = acked.get(id) ?? (pendingAt.has(id) ? pending[pendingAt.get(id)] : null);
+        if (a && a.target === t) acts.push(a);
+      }
+      acts.sort((a, b) => {
+        const [x, i] = place(a);
+        const [y, j] = place(b);
+        return x - y || i - j;
+      });
+      if (old.length <= acts.length && old.every((a, i) => a === acts[i])) for (const a of acts.slice(old.length)) apply(view, a);
+      else retarget(view, t, acts);
+    }
+  }
 
   /** Loads what is saved, once; anything that syncs waits for it. */
   function load() {
@@ -123,23 +151,33 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
       }
 
       // What the server did with each action: stored (it comes back below, stamped) or refused (dropped, and reported).
+      // The journal and the state change together, before anything is saved, so they never disagree in between.
       const rejected = data.rejected ?? {};
       const refusedNow = [];
+      const touched = new Map();
+      const touch = (t, id) => (touched.get(t) ?? touched.set(t, new Set()).get(t)).add(id);
+      const pendingById = new Map(pending.map((p) => [p.id, p]));
+      const gone = new Set();
       for (const [id, why] of Object.entries(rejected)) {
-        const a = pending.find((p) => p.id === id);
-        if (!a) continue;
-        pending = pending.filter((p) => p.id !== id);
+        const a = pendingById.get(id);
+        if (!a || gone.has(id)) continue;
+        gone.add(id);
+        touch(a.target, id);
         refused.push({ id, kind: a.kind, target: a.target, error: why?.error ?? "refused" });
         refusedNow.push({ id, error: why?.error ?? "refused" });
-        await safe(() => storage.deleteAction?.(id));
       }
       for (const a of data.actions) {
-        pending = pending.filter((p) => p.id !== a.id);
+        const was = pendingById.get(a.id) ?? acked.get(a.id);
+        if (was) touch(was.target, a.id);
+        touch(a.target, a.id);
+        gone.add(a.id);
         acked.set(a.id, a);
-        await putSaved(a, true);
       }
-      invalidate();
+      pending = pending.filter((p) => !gone.has(p.id));
+      refresh(touched);
       cursor = data.cursor;
+      for (const { id } of refusedNow) await safe(() => storage.deleteAction?.(id));
+      for (const a of data.actions) await putSaved(a, true);
       await safe(() => storage.setCursor(cursor));
       if (refusedNow.length) {
         lastFailure = { at: now(), request: req, online: online(), response: { status: 400, statusText: "change refused", type: res.type ?? "", redirected: false, url: res.url ?? "", headers: [["content-type", "application/json"]], body: JSON.stringify(refusedNow) } };
@@ -187,6 +225,8 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
     },
     /** The state derived from every action this device knows (see reduce.js). */
     state: stateNow,
+    /** A number that changes whenever the state does. */
+    revision: () => revision,
     /** Every action, acknowledged ones in log order, then pending ones. */
     actions: ordered,
     has: (id) => acked.has(id) || pending.some((p) => p.id === id),
@@ -203,20 +243,16 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
         const id = x.id ?? makeId();
         if (acked.has(id) || pending.some((p) => p.id === id)) continue;
         const a = { id, ts: t, at: Math.min(x.at ?? t, t), kind: x.kind, target: x.target, ...(x.ref ? { ref: x.ref } : {}), ...(x.data ? { data: x.data } : {}) };
-        pending.push(a);
         made.push(a);
+        // Local: nothing to send, so the action is as settled as it will ever be.
+        if (local) acked.set(id, { ...a, n: acked.size + 1 });
+        else pending.push(a);
+        // Appended after everything known, so it applies onto the state as it stands.
+        if (view) apply(view, local ? acked.get(id) : a);
       }
       if (!made.length) return [];
-      invalidate();
+      revision++;
       for (const a of made) await putSaved(a, local ? true : false);
-      if (local) {
-        // Nothing to send: the action is as settled as it will ever be.
-        for (const a of made) {
-          pending = pending.filter((p) => p.id !== a.id);
-          acked.set(a.id, { ...a, n: acked.size + 1 });
-        }
-        invalidate();
-      }
       onChange();
       onStatus(status());
       syncNow().catch(() => {});

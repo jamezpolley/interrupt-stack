@@ -7,6 +7,8 @@ import { openStore } from "../server/store";
 import { createSync } from "./sync.js";
 import { createQueue, stackIdFor } from "./queue.js";
 import { createNotes } from "./notes.js";
+import { reduce } from "./reduce.js";
+import { itemRows, noteRows, queueRows } from "./rows.js";
 
 const cleanup = [];
 afterEach(() => {
@@ -368,5 +370,98 @@ describe("the static version", () => {
     expect(calls).toBe(0);
     expect(sync.stack().map((r) => r.text)).toEqual(["x"]);
     expect(sync.status()).toMatchObject({ state: "local", pending: 0 });
+  });
+});
+
+describe("the journal keeps its state up to date without rebuilding it", () => {
+  // What a full rebuild from the journal's actions gives, which the incremental state must always equal.
+  const byId = (a, b) => (a.id < b.id ? -1 : 1);
+  function expectRebuilt(c) {
+    const j = c.sync.journal;
+    const full = reduce(j.actions());
+    expect(j.state()).toEqual(full);
+    expect([...c.sync.allItems()].sort(byId)).toEqual(itemRows(full).filter((r) => !r.deleted).sort(byId));
+    expect(c.queue.queue().map((r) => r.id).sort()).toEqual(queueRows(full).filter((r) => !r.removed).map((r) => r.id).sort());
+    expect([...c.notes.notes()].sort(byId)).toEqual(noteRows(full).filter((n) => !n.removed).sort(byId));
+    for (const r of itemRows(full)) expect(c.sync.journal.state().items[r.itemId]).toBeDefined();
+  }
+
+  test("an append advances the state in place and leaves other items' rows alone", async () => {
+    const w = world();
+    const a = await started(w.mkClient());
+    await a.sync.push("one");
+    await a.sync.syncNow();
+    const st = a.sync.journal.state();
+    const before = a.sync.allItems()[0];
+    a.ctl.online = false;
+    await a.sync.push("two");
+    expect(a.sync.journal.state()).toBe(st); // not re-reduced
+    expect(a.sync.allItems().find((r) => r.id === before.id)).toBe(before); // not re-derived
+    a.ctl.online = true;
+    await a.sync.syncNow(); // the ack of "two"
+    expect(a.sync.journal.state()).toBe(st);
+    expect(a.sync.allItems().find((r) => r.id === before.id)).toBe(before);
+    expectRebuilt(a);
+  });
+
+  test("an action from another device that sorts before this device's pending ones lands in its place", async () => {
+    const w = world();
+    const a = await started(w.mkClient());
+    const b = await started(w.mkClient());
+    const p = await a.sync.push("shared");
+    await b.sync.syncNow();
+    a.ctl.online = false;
+    await a.sync.edit(p.id, { text: "from a" });
+    await b.sync.edit(p.id, { text: "from b" });
+    a.ctl.online = true;
+    await a.sync.syncNow();
+    await b.sync.syncNow();
+    expectRebuilt(a);
+    expectRebuilt(b);
+    expect(a.sync.allItems()[0].text).toBe("from a");
+  });
+
+  test("random mixes of actions on two devices always equal a full rebuild", async () => {
+    let seed = 55;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    const pick = (xs) => xs[Math.floor(rand() * xs.length)];
+    let refusals = 0;
+    for (let round = 0; round < 8; round++) {
+      const w = world();
+      const cs = [await started(w.mkClient()), await started(w.mkClient())];
+      for (let step = 0; step < 60; step++) {
+        const c = pick(cs);
+        const items = c.sync.allItems();
+        const it = items.length ? pick(items) : null;
+        const q = c.queue.queue();
+        const ns = c.notes.notes();
+        const r = rand();
+        if (r < 0.15) await c.sync.push(`t${step}`);
+        else if (r < 0.2) await c.sync.swap(`w${step}`);
+        else if (r < 0.27 && it) await c.sync.remove(it.id);
+        else if (r < 0.32 && it) await c.sync.drop(it.id);
+        else if (r < 0.39 && it) await c.sync.restore(it.id);
+        else if (r < 0.45 && it) await c.sync.edit(it.id, { text: `e${step}` });
+        else if (r < 0.5 && it) await c.sync.edit(it.id, { ts: Date.now() + (rand() < 0.3 ? 3_600_000 : -Math.floor(rand() * 600000)), at: Date.now() - Math.floor(rand() * 60000) }); // an hour ahead is refused
+        else if (r < 0.54 && it) await c.sync.delete(it.id);
+        else if (r < 0.57 && it) await c.sync.undelete(it.id);
+        else if (r < 0.61 && it) await c.sync.pushAgain(it.id);
+        else if (r < 0.65) await c.queue.add(`q${step}`);
+        else if (r < 0.68 && q.length) await c.queue.promote(pick(q).id);
+        else if (r < 0.7 && q.length) await c.queue.drop(pick(q).id);
+        else if (r < 0.74) await c.notes.add(`n${step}`);
+        else if (r < 0.76 && ns.length) await c.notes.edit(pick(ns).id, { text: `ne${step}` });
+        else if (r < 0.78 && ns.length) await c.notes.remove(pick(ns).id);
+        else if (r < 0.88) c.ctl.online = !c.ctl.online;
+        else if (r < 0.98) await c.sync.syncNow();
+        else w.server.current = newServer();
+        for (const x of cs) expectRebuilt(x);
+      }
+      for (const x of cs) (x.ctl.online = true), await x.sync.syncNow();
+      for (const x of cs) await x.sync.syncNow();
+      for (const x of cs) expectRebuilt(x);
+      refusals += cs[0].sync.journal.refused().length + cs[1].sync.journal.refused().length;
+    }
+    expect(refusals).toBeGreaterThan(0); // the refused path was exercised
   });
 });
