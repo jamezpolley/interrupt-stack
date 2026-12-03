@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { applyDraft, changesFrom, parseEdited, shiftDate, shiftRowTime, canShiftLater, noteDayShift, rowTargets, parseEndEdited, isOwnRow, sideEffects, validateDraft, clockText, dateText } from "./edit.js";
 
 const m = (h, min = 0) => new Date(2026, 10, 19, h, min).getTime();
-const item = (id, ts, at, removed = true, text = id) => ({ id, text, ts, at, removed, seq: 1 });
+const item = (id, startAt, endAt, removed = true, text = id) => ({ id, text, startAt, endAt, removed });
 // A pushed 9:00, B pushed 9:10 above it, B popped 9:30, A popped 10:00.
 const A = item("A", m(9), m(10));
 const B = item("B", m(9, 10), m(9, 30));
@@ -12,10 +12,10 @@ const NOW = m(18);
 describe("rowTargets", () => {
   test("each row edits the field of the item it belongs to", () => {
     expect(rowTargets(A, all)).toEqual([
-      { id: "A", field: "ts" },
-      { id: "B", field: "ts" },
-      { id: "B", field: "at" },
-      { id: "A", field: "at" },
+      { id: "A", field: "startAt" },
+      { id: "B", field: "startAt" },
+      { id: "B", field: "endAt" },
+      { id: "A", field: "endAt" },
     ]);
   });
 });
@@ -29,17 +29,17 @@ describe("isOwnRow", () => {
 
 describe("validateDraft", () => {
   test("a good edit has no problems", () => {
-    expect(validateDraft(all, { times: { "B:at": m(9, 20) } }, NOW)).toEqual([]);
+    expect(validateDraft(all, { times: { "B:endAt": m(9, 20) } }, NOW)).toEqual([]);
   });
   test("end before start", () => {
-    expect(validateDraft(all, { times: { "B:at": m(9, 5) } }, NOW).join()).toMatch(/end before it started/);
+    expect(validateDraft(all, { times: { "B:endAt": m(9, 5) } }, NOW).join()).toMatch(/end before it started/);
   });
   test("future time", () => {
-    expect(validateDraft(all, { times: { "A:at": NOW + 60000 } }, NOW).join()).toMatch(/future/);
+    expect(validateDraft(all, { times: { "A:endAt": NOW + 60000 } }, NOW).join()).toMatch(/future/);
   });
   test("a draft that gives an item still on the stack an end time is refused", () => {
     const live = item("L", m(9, 15), m(9, 15), false);
-    expect(validateDraft([...all, live], { times: { "L:at": m(9, 16) } }, NOW).join()).toMatch(/is still on the stack/);
+    expect(validateDraft([...all, live], { times: { "L:endAt": m(9, 16) } }, NOW).join()).toMatch(/is still on the stack/);
   });
   test("empty and over-long text", () => {
     expect(validateDraft(all, { texts: { A: "  " } }, NOW).join()).toMatch(/empty/);
@@ -49,10 +49,10 @@ describe("validateDraft", () => {
 
 describe("sideEffects and changes", () => {
   test("moving B's push to before A's changes A's time on top", () => {
-    const draft = { times: { "B:ts": m(8, 50) } };
-    expect(applyDraft(all, draft)[1].ts).toBe(m(8, 50));
+    const draft = { times: { "B:startAt": m(8, 50) } };
+    expect(applyDraft(all, draft)[1].startAt).toBe(m(8, 50));
     expect(sideEffects(all, draft, "A").map((e) => e.text)).toEqual(["B"]); // now A sat above B, so B's time on top shrinks
-    const other = sideEffects(all, { times: { "B:at": m(9, 20) } }, "B");
+    const other = sideEffects(all, { times: { "B:endAt": m(9, 20) } }, "B");
     expect(other.map((e) => e.text)).toEqual(["A"]); // A gets back 10 minutes
   });
   test("an empty draft changes nothing (open Edit, then Cancel)", () => {
@@ -64,7 +64,7 @@ describe("sideEffects and changes", () => {
     expect(sideEffects(all, { texts: { A: "renamed" } }, "A")).toEqual([]);
   });
   test("changesFrom lists only the fields that differ", () => {
-    expect(changesFrom(all, { texts: { A: "A" }, times: { "B:at": m(9, 20) } })).toEqual([{ id: "B", at: m(9, 20) }]);
+    expect(changesFrom(all, { texts: { A: "A" }, times: { "B:endAt": m(9, 20) } })).toEqual([{ id: "B", endAt: m(9, 20) }]);
     expect(changesFrom(all, { texts: { A: "renamed" } })).toEqual([{ id: "A", text: "renamed" }]);
   });
 });
@@ -184,32 +184,32 @@ describe("noteDayShift", () => {
 describe("an inverted entry can be opened and repaired", () => {
   const X = item("X", m(10, 40) + 30_000, m(10, 40) + 5_000); // ended before it began
   test("rowTargets still maps its two rows to its own fields", () => {
-    expect(rowTargets(X, [X])).toEqual([{ id: "X", field: "ts" }, { id: "X", field: "at" }]);
+    expect(rowTargets(X, [X])).toEqual([{ id: "X", field: "startAt" }, { id: "X", field: "endAt" }]);
   });
   test("moving both times to yesterday is a valid edit", () => {
     const y = (h, min) => new Date(2026, 10, 18, h, min).getTime();
-    expect(validateDraft([X], { times: { "X:ts": y(10, 40), "X:at": y(10, 41) } }, NOW)).toEqual([]);
+    expect(validateDraft([X], { times: { "X:startAt": y(10, 40), "X:endAt": y(10, 41) } }, NOW)).toEqual([]);
   });
   test("a draft that leaves it inverted is still refused", () => {
-    expect(validateDraft([X], { times: { "X:at": m(10, 40) } }, NOW).join()).toMatch(/end before it started/);
+    expect(validateDraft([X], { times: { "X:endAt": m(10, 40) } }, NOW).join()).toMatch(/end before it started/);
   });
 });
 
 describe("an item still on the stack", () => {
   const L = item("L", m(9), null, false);
   test("rowTargets maps its one row to its own push time (the Details card opens it)", () => {
-    expect(rowTargets(L, [L])).toEqual([{ id: "L", field: "ts" }]);
+    expect(rowTargets(L, [L])).toEqual([{ id: "L", field: "startAt" }]);
   });
 });
 
 describe("editing the push time of an item still on the stack", () => {
   const L = item("L", m(9), null, false);
   test("its push time can be edited; a draft giving it an end time is refused", () => {
-    expect(validateDraft([L], { texts: {}, times: { "L:ts": m(8) } }, m(12))).toEqual([]);
-    expect(validateDraft([L], { texts: {}, times: { "L:at": m(10) } }, m(12)).length).toBe(1);
+    expect(validateDraft([L], { texts: {}, times: { "L:startAt": m(8) } }, m(12))).toEqual([]);
+    expect(validateDraft([L], { texts: {}, times: { "L:endAt": m(10) } }, m(12)).length).toBe(1);
   });
   test("changesFrom sends the new push time", () => {
-    expect(changesFrom([L], { texts: {}, times: { "L:ts": m(8) } })).toEqual([{ id: "L", ts: m(8) }]);
+    expect(changesFrom([L], { texts: {}, times: { "L:startAt": m(8) } })).toEqual([{ id: "L", startAt: m(8) }]);
   });
 });
 

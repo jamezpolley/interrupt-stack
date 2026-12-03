@@ -60,6 +60,24 @@ describe("GET /api/state", () => {
     expect(all.every((r: any) => r.itemId === "s-aaaa")).toBe(true);
   });
 
+  test("rows carry the person's times: startAt/endAt on a stay, at on a note or Later row, never ts", async () => {
+    const { get, send } = setup();
+    send([
+      act("a-p1", "push", "s-aaaa", 1000, { data: { text: "done" } }),
+      act("a-o1", "pop", "s-aaaa", 2000),
+      act("a-p2", "push", "s-bbbb", 3000, { data: { text: "live" } }),
+      act("a-n1", "note", "n-aaaa", 2500, { data: { text: "a note" } }),
+      act("a-l1", "later", "q-aaaa", 100, { data: { text: "someday" } }),
+    ]);
+    const { body } = await get("/api/state?from=0&to=5000");
+    expect(body.done[0]).toMatchObject({ startAt: 1000, endAt: 2000 });
+    expect(body.stack[0].startAt).toBe(3000);
+    expect(body.stack[0]).not.toHaveProperty("endAt");
+    expect(body.notes[0].at).toBe(2500);
+    expect(body.later[0].at).toBe(100);
+    for (const r of [...body.done, ...body.stack, ...body.notes, ...body.later]) expect(r).not.toHaveProperty("ts");
+  });
+
   test("deleted items are left out, and a bad window is refused", async () => {
     const { get, send } = setup();
     send([act("a-p1", "push", "s-aaaa", 1000, { data: { text: "x" } }), act("a-d1", "delete", "s-aaaa", 1500)]);
