@@ -197,8 +197,10 @@ export function createApp(
       return json({ error: "this copy of the app is out of date: reload it" }, 400);
     }
     if (data.actions.length > MAX_SYNC_CHANGES) return json({ error: "too many changes" }, 413);
+    // `device` is the sending device's own id, stored as each new action's origin. Older clients send none.
+    if (data.device !== undefined && (typeof data.device !== "string" || !/^[A-Za-z0-9_-]{4,64}$/.test(data.device))) return json({ error: "invalid device" }, 400);
     const since = Number.isSafeInteger(data.cursor) && data.cursor > 0 ? data.cursor : 0;
-    const { changed, ...result } = store.syncActions(since, data.actions);
+    const { changed, ...result } = store.syncActions(since, data.actions, data.device ?? null);
     if (changed) notify();
     return json({ epoch: store.epoch, ...result });
   }
