@@ -2,6 +2,7 @@
 // actions in the journal (journal.js); the rows the screens read are views over the reducer's state (rows.js). The network
 // side (one request, the cursor, the epoch, failures) is the journal's.
 import { createJournal } from "./journal.js";
+import { popBeforePush } from "./reduce.js";
 import { byTop, itemStays, parseRowId, rowView } from "./rows.js";
 
 const MAX_TEXT = 200;
@@ -128,8 +129,17 @@ export function createSync({ storage, fetch, now = () => Date.now(), online = ()
       const made = [];
       const text = typeof fields.text === "string" ? fields.text.trim() : "";
       if (text && text.length <= MAX_TEXT && text !== r.text) made.push({ kind: "edit", target: r.itemId, data: { text } });
-      if (Number.isFinite(fields.startAt) && fields.startAt >= 0 && fields.startAt !== r.startAt) made.push({ kind: "edit", target: r.itemId, ref: r.startAction, data: { at: fields.startAt } });
-      if (Number.isFinite(fields.endAt) && fields.endAt >= 0 && fields.endAt !== r.endAt && r.removed) made.push({ kind: "edit", target: r.itemId, ref: r.endAction, data: { at: fields.endAt } });
+      // A time in the future, or one that would end a stay before it started, is refused here as the server refuses it.
+      const t = now();
+      const okTime = (v) => Number.isFinite(v) && v >= 0 && v <= t;
+      const times = [];
+      if (okTime(fields.startAt) && fields.startAt !== r.startAt) times.push({ kind: "edit", target: r.itemId, ref: r.startAction, data: { at: fields.startAt } });
+      if (okTime(fields.endAt) && fields.endAt !== r.endAt && r.removed) times.push({ kind: "edit", target: r.itemId, ref: r.endAction, data: { at: fields.endAt } });
+      // Each edit is checked after the ones before it, so moving both times past the old end must send the end first.
+      const log = journal.state().log[r.itemId] ?? [];
+      const passing = (order) => order.reduce((ok, e) => (popBeforePush([...log, ...ok], e) ? ok : [...ok, e]), []);
+      const inOrder = passing(times);
+      made.push(...(inOrder.length < times.length ? [inOrder, passing([...times].reverse())].sort((x, y) => y.length - x.length)[0] : inOrder));
       if (!made.length) return null;
       await journal.append(made);
       return row(id);
