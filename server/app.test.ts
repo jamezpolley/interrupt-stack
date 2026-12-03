@@ -47,6 +47,16 @@ describe("the sync call", () => {
     expect((await send({ cursor: 0, device: "bad id!", actions: [] })).status).toBe(400);
   });
 
+  test("a device whose epoch is not this database's is answered from cursor 0, against this database", async () => {
+    const send = (body: unknown) => app.fetch(new Request("http://t/api/sync", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+    await sync([push("s-aaaa"), push("s-bbbb")]);
+    const stale = await (await send({ epoch: "an-older-database", cursor: 2, actions: [] })).json();
+    expect(stale.epoch).toBe(store.epoch);
+    expect(stale.actions.map((a: any) => a.id)).toEqual(["a-s-aaaa", "a-s-bbbb"]);
+    expect((await (await send({ epoch: store.epoch, cursor: 2, actions: [] })).json()).actions).toEqual([]);
+    expect((await (await send({ cursor: 2, actions: [] })).json()).actions).toEqual([]); // an older client sends no epoch
+  });
+
   test("a copy of the app that still sends rows is told to reload, not served", async () => {
     const res = await app.fetch(new Request("http://t/api/sync", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cursor: 0, changes: { items: {} } }) }));
     expect(res.status).toBe(400);

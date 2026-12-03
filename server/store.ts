@@ -206,7 +206,7 @@ export function openStore(path: string, opts: { now?: () => number } = {}): Stor
     const more = rows.length > PAGE;
     const actions = rows.slice(0, PAGE).map(toAction);
     const top = more ? actions[actions.length - 1].n : (maxN.get() as { n: number }).n;
-    return { cursor: Math.max(top, since > top ? 0 : top), actions: [...resent, ...actions], more, rejected, changed: added.length > 0, added };
+    return { cursor: top, actions: [...resent, ...actions], more, rejected, changed: added.length > 0, added };
   });
 
   const allActions = () => (db.prepare("SELECT n, id, ts, at, kind, target, ref, data, origin FROM actions ORDER BY n ASC").all() as Parameters<typeof toAction>[0][]).map(toAction);

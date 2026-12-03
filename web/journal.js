@@ -226,6 +226,17 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
     return running;
   }
 
+  /**
+   * The live stream's `sync` event carries the server's counter. Equal to the cursor with nothing to send means this device
+   * already has everything (often its own change coming back), so no request is made. Anything else syncs: a higher counter,
+   * a lower one (the database may have been replaced), or none.
+   */
+  function syncIfBehind(n) {
+    if (local) return Promise.resolve();
+    if (!running && Number(n) === cursor && Number.isSafeInteger(cursor) && !pending.length) return Promise.resolve();
+    return syncNow();
+  }
+
   return {
     load,
     /** Reads what is saved and syncs once. */
@@ -271,6 +282,7 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
       return made;
     },
     syncNow,
+    syncIfBehind,
     status,
     lastFailure: () => lastFailure,
     /** Actions the server rejected (and so were dropped), newest last. */

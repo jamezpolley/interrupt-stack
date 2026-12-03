@@ -39,9 +39,9 @@ export const toAction = (r: ActionRow): Action => ({
 type Opts = { from?: string | null; mkId: () => string };
 
 /**
- * Writes actions. `fromEvent` turns one old-style event (push, pop, restore, edit, delete, ...) into the action(s)
- * that record it, for migration 1's conversion of old data; the sync path stores a device's actions with `put`
- * directly. A legacy `restore` is the app's undo, so it becomes a `void` of the latest pop.
+ * Writes actions. `fromEvent` turns one old-style event (push, pop, restore, edit, delete, ...) into the action(s) that
+ * record it, for the conversion of old data (migration 1). A legacy `restore` is the app's undo, so it becomes a `void`
+ * of the latest pop.
  */
 export function makeRecorder(db: Database) {
   const insert = db.prepare("INSERT OR IGNORE INTO actions (id, ts, at, kind, target, ref, data, origin) VALUES ($id, $ts, $at, $kind, $target, $ref, $data, $origin)");
@@ -49,7 +49,6 @@ export function makeRecorder(db: Database) {
     "SELECT id FROM actions WHERE target = $t AND kind = $k AND id NOT IN (SELECT ref FROM actions WHERE kind = 'void' AND ref IS NOT NULL) ORDER BY n DESC LIMIT 1",
   );
   const lastOf = (target: string, kind: string) => (latest.get({ $t: target, $k: kind }) as { id: string } | null)?.id ?? null;
-  const newId = () => `a-${crypto.randomUUID()}`;
 
   function put(id: string, kind: string, target: string, ts: number, at: number, data: unknown, ref: string | null = null, origin: string | null = null) {
     const safeAt = Math.max(0, Math.min(at, ts)); // the person's time is never later than the server's
@@ -97,7 +96,7 @@ export function makeRecorder(db: Database) {
     }
   }
 
-  return { put, fromEvent, lastOf, newId };
+  return { put, fromEvent };
 }
 
 /**

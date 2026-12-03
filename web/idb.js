@@ -1,5 +1,5 @@
-// IndexedDB implementation of the Storage interface used by sync.js and queue.js. The stack database also holds the
-// shared sync cursor and epoch, under the key `cursor` (the key `lastSeq` of older versions was a per-table number).
+// IndexedDB storage. The three old row databases (stack, queue, notes) are only read now: once by upgrade.js, to carry a
+// device's unsent rows over to the journal, and by the Debug panel.
 const DB_NAME = "interrupt-stack";
 // The queue lives in a database of its own, so what the stack's code opens never changes shape.
 export const QUEUE_DB_NAME = "interrupt-stack-queue";
@@ -26,7 +26,6 @@ export async function openStorage(dbName = DB_NAME) {
 
   const store = (name, mode = "readonly") => db.transaction(name, mode).objectStore(name);
   const getMeta = async (key, fallback) => (await request(store("meta").get(key)))?.value ?? fallback;
-  const putMeta = (key, value) => request(store("meta", "readwrite").put({ key, value }));
 
   return {
     async load() {
@@ -38,10 +37,6 @@ export async function openStorage(dbName = DB_NAME) {
       ]);
       return { items, dirty, cursor, epoch };
     },
-    putItem: (item) => request(store("items", "readwrite").put(item)),
-    setDirty: (ids) => putMeta("dirty", ids),
-    setCursor: (n) => putMeta("cursor", n),
-    setEpoch: (e) => putMeta("epoch", e),
   };
 }
 
