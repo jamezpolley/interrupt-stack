@@ -1,5 +1,5 @@
 // Notes: a short text entry with a time. A view over the journal's state, never on the stack and never "on top".
-import { noteRow, rowView } from "./rows.js";
+import { byTop, noteRow, rowView } from "./rows.js";
 
 export const MAX_TEXT = 200;
 
@@ -14,7 +14,7 @@ export function createNotes({ stack, now = () => Date.now(), onChange = () => {}
     },
 
     /** Every note that is not removed, newest first. */
-    notes: () => rows().filter((n) => !n.removed).sort((a, b) => b.ts - a.ts || (a.id < b.id ? 1 : -1)),
+    notes: () => rows().filter((n) => !n.removed).sort(byTop),
 
     get,
 

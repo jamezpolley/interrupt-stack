@@ -8,7 +8,7 @@ const push = (target, at, text = "task", data = {}) => act("push", target, at, {
 describe("reduce: items", () => {
   test("a push makes a live item with one open interval", () => {
     const s = reduce([push("s-a", 100, "write")]);
-    expect(s.items["s-a"]).toEqual({ id: "s-a", text: "write", deleted: false, dropped: false, live: true, intervals: [{ start: { action: expect.any(String), at: 100, ts: 100 }, end: null }] });
+    expect(s.items["s-a"]).toEqual({ id: "s-a", text: "write", deleted: false, dropped: false, live: true, intervals: [{ start: { action: expect.any(String), n: expect.any(Number), at: 100, ts: 100 }, end: null }] });
   });
 
   test("a pop ends the interval", () => {

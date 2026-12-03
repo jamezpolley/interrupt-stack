@@ -486,3 +486,64 @@ describe("the journal keeps its state up to date without rebuilding it", () => {
     expect(refusals).toBeGreaterThan(0); // the refused path was exercised
   });
 });
+
+describe("order on equal times: the start action's n, not the id", () => {
+  // The server clamps a time ahead of its clock to its clock, so offline actions from fast-clock devices tie on `at`.
+  // Each fast device's ids sort after the slower one's, so ordering by id would put the first action on top.
+  const T = 1_800_000_000_000;
+  const H = 3_600_000;
+  const atTop = (rows) => rows.map((r) => r.text);
+
+  test("two pushes that tie on their time: the one the server got later is on top, on every device and in /api/state", async () => {
+    const w = world(() => T);
+    const fast = await started(w.mkClient({ now: () => T + 2 * H }));
+    const faster = await started(w.mkClient({ now: () => T + 3 * H }));
+    const other = await started(w.mkClient({ now: () => T }));
+    fast.ctl.online = false;
+    await fast.sync.push("second");
+    await faster.sync.push("first"); // reaches the server first
+    fast.ctl.online = true;
+    await fast.sync.syncNow();
+    await faster.sync.syncNow();
+    await other.sync.syncNow();
+    for (const c of [fast, faster, other]) {
+      expect(c.sync.stack().map((r) => r.ts)).toEqual([T, T]);
+      expect(atTop(c.sync.stack())).toEqual(["second", "first"]);
+    }
+    const st = await (await w.server.current.app.fetch(new Request("http://t/api/state"))).json();
+    expect(atTop(st.stack)).toEqual(["second", "first"]);
+  });
+
+  test("Later rows and notes that tie on their time are ordered by n too", async () => {
+    const w = world(() => T);
+    const a = await started(w.mkClient({ now: () => T + 3 * H }));
+    const b = await started(w.mkClient({ now: () => T + 2 * H }));
+    await a.queue.add("q1");
+    await a.notes.add("n1");
+    await b.queue.add("q2");
+    await b.notes.add("n2");
+    await a.sync.syncNow();
+    for (const c of [a, b]) {
+      expect(atTop(c.queue.queue())).toEqual(["q2", "q1"]);
+      expect(atTop(c.notes.notes())).toEqual(["n2", "n1"]);
+    }
+    const st = await (await w.server.current.app.fetch(new Request("http://t/api/state"))).json();
+    expect(atTop(st.later)).toEqual(["q2", "q1"]);
+    expect(atTop(st.notes)).toEqual(["n2", "n1"]);
+  });
+
+  test("a pending push that ties with an acked one goes on top of it", async () => {
+    const w = world(() => T);
+    const fast = await started(w.mkClient({ now: () => T + H }));
+    const here = await started(w.mkClient({ now: () => T }));
+    await fast.sync.push("acked");
+    await here.sync.syncNow();
+    here.ctl.online = false;
+    await here.sync.push("pending");
+    expect(here.sync.stack().map((r) => r.ts)).toEqual([T, T]);
+    expect(atTop(here.sync.stack())).toEqual(["pending", "acked"]);
+    here.ctl.online = true;
+    await here.sync.syncNow();
+    expect(atTop(here.sync.stack())).toEqual(["pending", "acked"]);
+  });
+});

@@ -1,4 +1,5 @@
 import { displayText } from "./links.js";
+import { byTop } from "./rows.js";
 
 // Time helpers for the lists: how long an item was on top, and absolute times. Pure, so they run under `bun test`.
 
@@ -24,7 +25,7 @@ function derive(x, items) {
     const end = Math.min(rawEnd, x.at);
     if (end > y.ts) above.push({ y, start: y.ts, end, rawEnd });
   }
-  above.sort((p, q) => p.start - q.start || (p.y.id < q.y.id ? -1 : 1));
+  above.sort((p, q) => byTop(q.y, p.y)); // bottom first
   const covers = [];
   for (const a of above) {
     const last = covers.at(-1);
@@ -68,12 +69,12 @@ export function timeline(x, items) {
     rows.push(row(c.start, "paused", c.members[0].y));
     if (c.end < x.at) {
       // the item that ended last (and was pushed last, if tied) is the one whose end gave the top back
-      const last = c.members.filter((m) => m.end === c.end).sort((p, q) => q.y.ts - p.y.ts)[0];
+      const last = c.members.filter((m) => m.end === c.end).sort((p, q) => byTop(p.y, q.y))[0];
       rows.push(row(c.end, "back", last.y));
     } else {
-      const still = c.members.filter((m) => m.rawEnd > x.at).sort((p, q) => q.y.ts - p.y.ts)[0];
+      const still = c.members.filter((m) => m.rawEnd > x.at).sort((p, q) => byTop(p.y, q.y))[0];
       if (still) dropped = still.y;
-      else rows.push(row(c.end, "back", c.members.filter((m) => m.end === c.end).sort((p, q) => q.y.ts - p.y.ts)[0].y)); // all ended at the very instant it did
+      else rows.push(row(c.end, "back", c.members.filter((m) => m.end === c.end).sort((p, q) => byTop(p.y, q.y))[0].y)); // all ended at the very instant it did
     }
   }
   rows.push(row(x.at, dropped ? "dropped" : "popped", dropped));

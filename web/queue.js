@@ -1,6 +1,6 @@
 // The queue: a pile of things to do later, in no particular order. A view over the journal's state, with its own kinds of
 // action (later, dequeue, requeue, start). The stack's code knows nothing about it.
-import { queueRow, rowView } from "./rows.js";
+import { byTop, queueRow, rowView } from "./rows.js";
 
 /** The label the person sees for this pile. Rename it here and nowhere else. */
 export const QUEUE_LABEL = "Later";
@@ -18,7 +18,7 @@ export function createQueue({ stack, now = () => Date.now(), onChange = () => {}
   const starting = new Set(); // ids whose start is under way here, so reconcile leaves them to promote
 
   // Newest added first. It is a pile, not a line: nothing about the order means "next".
-  const current = () => rows().filter((i) => !i.removed).sort((a, b) => b.ts - a.ts || (a.id < b.id ? 1 : -1));
+  const current = () => rows().filter((i) => !i.removed).sort(byTop);
   const finishStart = (it) => journal.append([{ kind: "start", target: it.id }]);
 
   return {
