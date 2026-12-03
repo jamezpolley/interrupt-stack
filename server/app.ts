@@ -164,17 +164,17 @@ export function createApp(
     const cursor = store.actionsCursor();
     const st = store.state() as any;
     const rows = (itemRows(st) as any[]).filter((r) => !r.deleted);
-    const done = rows.filter((r) => r.removed && r.at >= from && r.at < to).sort((a, b) => b.at - a.at);
-    const earliest = done.reduce((m, r) => Math.min(m, r.ts), Number.POSITIVE_INFINITY);
+    const done = rows.filter((r) => r.removed && r.endAt >= from && r.endAt < to).sort((a, b) => b.endAt - a.endAt);
+    const earliest = done.reduce((m, r) => Math.min(m, r.startAt), Number.POSITIVE_INFINITY);
     const shown = new Set(done.map((r) => r.id));
     const stack = rows.filter((r) => !r.removed).sort(byTop);
-    const context = rows.filter((r) => !shown.has(r.id) && r.ts < to && (!r.removed || r.at > earliest)).sort(byTop);
-    const notes = (noteRows(st) as any[]).filter((n) => !n.removed && n.ts >= from && n.ts < to).sort(byTop);
+    const context = rows.filter((r) => !shown.has(r.id) && r.startAt < to && (!r.removed || r.endAt > earliest)).sort(byTop);
+    const notes = (noteRows(st) as any[]).filter((n) => !n.removed && n.at >= from && n.at < to).sort(byTop);
     const out: Record<string, unknown> = { epoch: store.epoch, cursor, now: Date.now() };
     if (full) {
       out.stack = stack;
       out.later = (queueRows(st) as any[]).filter((q) => !q.removed).sort(byTop);
-    } else out.pushed = rows.filter((r) => r.ts >= from && r.ts < to).sort(byTop);
+    } else out.pushed = rows.filter((r) => r.startAt >= from && r.startAt < to).sort(byTop);
     return json({ ...out, done, notes, context: full ? context.filter((r) => r.removed) : context });
   }
 

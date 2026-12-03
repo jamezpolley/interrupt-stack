@@ -12,11 +12,11 @@ export function rowTargets(x, all) {
   const t = detailsTimeline(x, all);
   if (!t) return null;
   return t.rows.map((r) => {
-    if (r.kind === "pushed") return { id: x.id, field: "ts" };
-    if (r.kind === "paused") return { id: r.whoId, field: "ts" };
-    if (r.kind === "back") return { id: r.whoId, field: "at" };
-    if (r.kind === "ended") return { id: x.id, field: "at" };
-    return { id: x.id, field: "at" }; // popped / dropped
+    if (r.kind === "pushed") return { id: x.id, field: "startAt" };
+    if (r.kind === "paused") return { id: r.whoId, field: "startAt" };
+    if (r.kind === "back") return { id: r.whoId, field: "endAt" };
+    if (r.kind === "ended") return { id: x.id, field: "endAt" };
+    return { id: x.id, field: "endAt" }; // popped / dropped
   });
 }
 
@@ -27,10 +27,10 @@ export const isOwnRow = (x, tg) => tg.id === x.id;
 export function applyDraft(all, draft) {
   return all.map((i) => {
     const text = draft.texts?.[i.id];
-    const ts = draft.times?.[`${i.id}:ts`];
-    const at = draft.times?.[`${i.id}:at`];
-    if (text === undefined && ts === undefined && at === undefined) return i;
-    return { ...i, ...(text !== undefined ? { text: text.trim() } : {}), ...(ts !== undefined ? { ts } : {}), ...(at !== undefined ? { at } : {}) };
+    const startAt = draft.times?.[`${i.id}:startAt`];
+    const endAt = draft.times?.[`${i.id}:endAt`];
+    if (text === undefined && startAt === undefined && endAt === undefined) return i;
+    return { ...i, ...(text !== undefined ? { text: text.trim() } : {}), ...(startAt !== undefined ? { startAt } : {}), ...(endAt !== undefined ? { endAt } : {}) };
   });
 }
 
@@ -48,14 +48,14 @@ export function validateDraft(all, draft, now) {
     const it = byId.get(id);
     if (!it) continue;
     if (!ok(ms)) problems.push("That time is not valid.");
-    else if (!it.removed && field === "at") problems.push(`"${it.text}" has not ended yet.`);
+    else if (!it.removed && field === "endAt") problems.push(`"${it.text}" has not ended yet.`);
     else if (ms > now) problems.push("A time cannot be in the future.");
     else if (ms < 0) problems.push("That time is not valid.");
   }
   const after = applyDraft(all, draft);
   for (const it of after) {
     const was = byId.get(it.id);
-    if (it !== was && it.removed && it.at < it.ts) problems.push(`"${it.text}" would end before it started.`);
+    if (it !== was && it.removed && it.endAt < it.startAt) problems.push(`"${it.text}" would end before it started.`);
   }
   return [...new Set(problems)];
 }
@@ -76,14 +76,14 @@ export function sideEffects(all, draft, exceptId) {
 
 export const sideEffectText = (e) => `${e.text}: on top ${formatDuration(e.from) || "?"} to ${formatDuration(e.to) || "?"}`;
 
-/** What to send: one change per item with only the fields that really differ (text, ts, at). */
+/** What to send: one change per item with only the fields that really differ (text, startAt, endAt). */
 export function changesFrom(all, draft) {
   const out = [];
   for (const after of applyDraft(all, draft)) {
     const was = all.find((i) => i.id === after.id);
     if (after === was) continue;
     const c = { id: after.id };
-    for (const f of ["text", "ts", "at"]) if (after[f] !== was[f]) c[f] = after[f];
+    for (const f of ["text", "startAt", "endAt"]) if (after[f] !== was[f]) c[f] = after[f];
     if (Object.keys(c).length > 1) out.push(c);
   }
   return out;

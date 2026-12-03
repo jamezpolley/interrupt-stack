@@ -123,7 +123,7 @@ function updateNowCard(top) {
     del.setAttribute("aria-label", `Details of ${displayText(top.text)}`);
     nowCard._text = top.text;
   }
-  setText(age, `Pushed ${formatStart(top.ts, Date.now())}`);
+  setText(age, `Pushed ${formatStart(top.startAt, Date.now())}`);
 }
 
 // ---- list rows: built once per item, then updated in place (see reconcile.js) ----
@@ -162,7 +162,7 @@ function stackRowUpdate(li, { it, depth }) {
     del.setAttribute("aria-label", `Details of ${displayText(it.text)}`);
     li._text = it.text;
   }
-  setText(ag, formatStart(it.ts, Date.now()));
+  setText(ag, formatStart(it.startAt, Date.now()));
   li.classList.toggle("dropped", !!it.dropped);
   x.disabled = !!it.dropped; // already flagged: it goes by itself when it reaches the top
 }
@@ -202,7 +202,7 @@ function queueRowUpdate(li, it) {
 }
 
 // A Done today row is a button (opens its details) when it has a real end time, and a plain div when it has none.
-// The li and its cells persist; only if `at` appears or goes away is the body element swapped.
+// The li and its cells persist; only if `endAt` appears or goes away is the body element swapped.
 function doneRowCreate() {
   return document.createElement("li");
 }
@@ -375,7 +375,7 @@ function noteRowUpdate(li, n) {
     if (kind === "button") body.setAttribute("aria-label", `Note: ${displayText(n.text)}. Edit`);
     li._sig = sig;
   }
-  setText(time, formatStart(n.ts, Date.now()));
+  setText(time, formatStart(n.at, Date.now()));
 }
 
 let noteEditing = null; // id of the note whose panel is open
@@ -387,8 +387,8 @@ function openNote(id) {
   noteEditing = id;
   $("note-text").value = n.text;
   renderLinked($("note-linked"), n.text); // the row is a button, so its links are plain text; here they work
-  $("note-time").value = clockText(n.ts);
-  noteDayMs = n.ts;
+  $("note-time").value = clockText(n.at);
+  noteDayMs = n.at;
   checkNote();
   $("note-dialog").showModal();
 }
@@ -398,19 +398,19 @@ function noteDraft() {
   const n = noteEditing && notes.get(noteEditing);
   if (!n) return null;
   const text = $("note-text").value.trim();
-  const ts = parseEdited(n.ts, $("note-time").value, dateText(noteDayMs));
+  const at = parseEdited(n.at, $("note-time").value, dateText(noteDayMs));
   const problems = [];
   if (!text) problems.push("Text cannot be empty.");
   else if (text.length > NOTE_MAX) problems.push(`Text is over ${NOTE_MAX} characters.`);
-  if (ts === null) problems.push("That time is not valid. Use HH:MM or HH:MM:SS, 24 hour.");
-  else if (ts > Date.now()) problems.push("A time cannot be in the future.");
-  return { n, text, ts, problems, changed: text !== n.text || ts !== n.ts };
+  if (at === null) problems.push("That time is not valid. Use HH:MM or HH:MM:SS, 24 hour.");
+  else if (at > Date.now()) problems.push("A time cannot be in the future.");
+  return { n, text, at, problems, changed: text !== n.text || at !== n.at };
 }
 
 function checkNote() {
   const d = noteDraft();
   if (!d) return;
-  $("note-time").classList.toggle("bad", d.ts === null);
+  $("note-time").classList.toggle("bad", d.at === null);
   const now = Date.now();
   $("note-day-next").disabled = !canShiftLater(noteDayMs, now);
   $("note-meta").textContent = dateText(noteDayMs) === dateText(now) ? "Today" : `On ${dateText(noteDayMs)}`;
@@ -424,7 +424,7 @@ async function saveNote() {
   const d = noteDraft();
   if (!d || d.problems.length || !d.changed) return;
   $("note-save").disabled = true;
-  await notes.edit(d.n.id, { text: d.text, ts: d.ts });
+  await notes.edit(d.n.id, { text: d.text, at: d.at });
   $("note-dialog").close();
 }
 
@@ -553,7 +553,7 @@ function renderDetails() {
   // Every stay of this item, when it has more than one (it was pushed again): opening any of them shows the whole history.
   const stays = base.filter((r) => r.itemId === x.itemId && !r.deleted);
   $("details-stays").hidden = stays.length < 2;
-  $("details-stays").textContent = stays.length < 2 ? "" : `All stays: ${stays.map((r) => `${formatClock(r.ts)} \u2013 ${r.removed ? formatClock(r.at) : "now"}`).join(" \u00b7 ")}`;
+  $("details-stays").textContent = stays.length < 2 ? "" : `All stays: ${stays.map((r) => `${formatClock(r.startAt)} \u2013 ${r.removed ? formatClock(r.endAt) : "now"}`).join(" \u00b7 ")}`;
 
   const body = $("details-rows");
   body.textContent = "";
@@ -566,7 +566,7 @@ function renderDetails() {
     const tr = document.createElement("tr");
     const tdT = document.createElement("td");
     tdT.className = "t";
-    if (ed && (owner?.removed || tg.field === "ts") && isOwnRow(x, tg)) {
+    if (ed && (owner?.removed || tg.field === "startAt") && isOwnRow(x, tg)) {
       const orig = owner[tg.field];
       const clock = document.createElement("input");
       clock.className = "clock";
@@ -576,7 +576,7 @@ function renderDetails() {
       clock.placeholder = "HH:MM:SS";
       clock.maxLength = 8;
       clock.value = clockText(r.t);
-      clock.setAttribute("aria-label", `${tg.field === "ts" ? "Pushed" : "Ended"} time, 24 hour, HH:MM or HH:MM:SS, for ${displayText(owner.text)}`);
+      clock.setAttribute("aria-label", `${tg.field === "startAt" ? "Pushed" : "Ended"} time, 24 hour, HH:MM or HH:MM:SS, for ${displayText(owner.text)}`);
       tdT.appendChild(clock);
       // Skinny -1 / +1 day buttons (no date box); +1 is off once the row is on today.
       const days = document.createElement("div");
@@ -893,7 +893,7 @@ async function init() {
     $(id).addEventListener("click", () => {
       const n = noteEditing && notes.get(noteEditing);
       if (!n) return;
-      const ms = noteDayShift(n.ts, $("note-time").value, noteDayMs, step, Date.now());
+      const ms = noteDayShift(n.at, $("note-time").value, noteDayMs, step, Date.now());
       $("note-time").classList.toggle("bad", ms === null);
       if (ms === null) return;
       noteDayMs = ms;

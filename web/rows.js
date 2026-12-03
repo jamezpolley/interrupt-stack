@@ -1,4 +1,5 @@
-// Views over the reducer's state (reduce.js) in the shape the screens read: plain rows with ts, at and removed.
+// Views over the reducer's state (reduce.js) in the shape the screens read: plain rows. An item row (one stay) has `startAt` and, once ended, `endAt`; a note or
+// Later row has `at`. All are the person's times (after edits). `ts` is used only on actions, for the server's receipt time.
 //
 // An item can have several stays on the stack (push, pop, push again, pop ...), and the times, Done today and the details
 // all think in "a push and a pop". So each STAY is one row: the first keeps the item's id, later ones are `<id>~<k>`.
@@ -11,19 +12,25 @@ export function parseRowId(id) {
   return i < 0 ? { itemId: id, k: 0 } : { itemId: id.slice(0, i), k: Number(id.slice(i + 1)) };
 }
 
-// When the person last corrected this item: an edit of its text, or of a time of one of the stay's actions.
-function editedTs(acts, ids) {
+// When the person last corrected this item (the edit's `at`, so it does not change when a pending edit is acked): an edit
+// of its text, or of a time of one of the stay's actions.
+function editedAt(acts, ids) {
   let t = null;
-  for (const a of acts) if (a.kind === "edit" && (a.ref ? ids.has(a.ref) : typeof a.data?.text === "string")) t = a.ts;
+  for (const a of acts) if (a.kind === "edit" && (a.ref ? ids.has(a.ref) : typeof a.data?.text === "string")) t = a.at;
   return t;
 }
 
+// A row's start: `startAt` on a stay, `at` on a note or Later row.
+const startOf = (r) => r.startAt ?? r.at;
+
 /**
- * Newest first, for the stack, Later and notes: by start time (`ts`), then by `startN`, the `n` of the action that started
+ * Newest first, for the stack, Later and notes: by start time (`startAt`, or `at`), then by `startN`, the `n` of the action that started
  * the row, so every device agrees. A pending action has no `n` yet (null): it goes after every acked one. Then by id.
  */
 export function byTop(a, b) {
-  if (a.ts !== b.ts) return b.ts - a.ts;
+  const at = startOf(a);
+  const bt = startOf(b);
+  if (at !== bt) return bt - at;
   const an = a.startN ?? Infinity;
   const bn = b.startN ?? Infinity;
   if (an !== bn) return an < bn ? 1 : -1;
@@ -39,15 +46,15 @@ export function itemStays(state, it) {
   const acts = state.log[it.id] ?? [];
   it.intervals.forEach((iv, k) => {
     const ended = !!iv.end;
-    const edited = editedTs(acts, new Set([iv.start.action, iv.end?.action]));
+    const edited = editedAt(acts, new Set([iv.start.action, iv.end?.action]));
     out.push({
       id: rowId(it.id, k),
       itemId: it.id,
       k,
       stays: it.intervals.length,
       text: it.text,
-      ts: iv.start.at,
-      at: ended ? iv.end.at : iv.start.at,
+      startAt: iv.start.at,
+      ...(ended ? { endAt: iv.end.at } : {}),
       removed: ended,
       startAction: iv.start.action,
       startN: iv.start.n,
@@ -63,14 +70,14 @@ export function itemStays(state, it) {
 
 /** The Later queue's rows. */
 export const queueRows = (state) => Object.values(state.queue).map(queueRow);
-export const queueRow = (q) => ({ id: q.id, text: q.text, ts: q.at, at: q.at, removed: q.removed, started: q.started, startN: q.n });
+export const queueRow = (q) => ({ id: q.id, text: q.text, at: q.at, removed: q.removed, started: q.started, startN: q.n });
 
 /** The notes' rows. */
 export const noteRows = (state) => Object.values(state.notes).map((n) => noteRow(state, n));
 export function noteRow(state, n) {
   const acts = state.log[n.id] ?? [];
-  const edited = editedTs(acts, new Set([n.action]));
-  return { id: n.id, text: n.text, ts: n.at, removed: n.removed, action: n.action, startN: n.n, ...(edited !== null ? { edited_at: edited } : {}) };
+  const edited = editedAt(acts, new Set([n.action]));
+  return { id: n.id, text: n.text, at: n.at, removed: n.removed, action: n.action, startN: n.n, ...(edited !== null ? { edited_at: edited } : {}) };
 }
 
 /**

@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { doneRow, formatClock, formatDuration, formatStart, timeline, timeOnTop, detailsFor, wasEdited, describeRow, timelineOrBasic, liveTimeline, detailsTimeline } from "./times.js";
 
 const MIN = 60000;
-// Items are (id, ts, at, removed). Times are minutes from a base so the arithmetic is easy to read.
+// Items are (id, startAt, endAt, removed). Times are minutes from a base so the arithmetic is easy to read.
 const B = 1_000_000_000_000;
-const it = (id, ts, at, removed = true) => ({ id, text: id, ts: B + ts * MIN, at: at == null ? undefined : B + at * MIN, removed, seq: 1 });
+const it = (id, start, end, removed = true) => ({ id, text: id, startAt: B + start * MIN, endAt: end == null ? undefined : B + end * MIN, removed });
 const top = (x, all, now = B + 1000 * MIN) => timeOnTop(x, all, now);
 
 describe("timeOnTop", () => {
@@ -82,8 +82,8 @@ describe("timeOnTop", () => {
   test("no end time, a negative span, or junk gives no duration", () => {
     expect(top(it("a", 0, undefined), [])).toBeNull();
     expect(top(it("a", 10, 5), [])).toBeNull(); // clock skew: ended before it began
-    expect(top({ id: "a", ts: NaN, at: 5, removed: true }, [])).toBeNull();
-    expect(top({ id: "a", ts: 1, at: "x", removed: true }, [])).toBeNull();
+    expect(top({ id: "a", startAt: NaN, endAt: 5, removed: true }, [])).toBeNull();
+    expect(top({ id: "a", startAt: 1, endAt: "x", removed: true }, [])).toBeNull();
   });
 
   test("a zero span is zero, not missing", () => {
@@ -153,16 +153,16 @@ describe("doneRow", () => {
   const b = at(2026, 11, 19, 9, 0);
   const row = (x, all = [x]) => doneRow(x, all, "en-US", at(2026, 11, 19, 15, 0));
   test("end time and time on top", () => {
-    const a = { id: "a", text: "a", ts: b, at: b + 30 * MIN, removed: true };
-    const c = { id: "c", text: "c", ts: b + 10 * MIN, at: b + 20 * MIN, removed: true };
+    const a = { id: "a", text: "a", startAt: b, endAt: b + 30 * MIN, removed: true };
+    const c = { id: "c", text: "c", startAt: b + 10 * MIN, endAt: b + 20 * MIN, removed: true };
     expect(row(a, [a, c])).toEqual({ start: "09:00", end: "09:30", duration: "20 min" });
   });
   test("an item with no end time shows dashes, not its push time", () => {
-    const old = { id: "o", text: "o", ts: b, removed: true };
+    const old = { id: "o", text: "o", startAt: b, removed: true };
     expect(row(old)).toEqual({ start: "09:00", end: "\u2014", duration: "\u2014" });
   });
   test("an impossible span keeps the end time but shows no duration", () => {
-    const x = { id: "x", text: "x", ts: b + 10 * MIN, at: b, removed: true };
+    const x = { id: "x", text: "x", startAt: b + 10 * MIN, endAt: b, removed: true };
     expect(row(x)).toEqual({ start: "09:10", end: "09:00", duration: "\u2014" });
   });
 });
@@ -190,13 +190,13 @@ describe("24-hour clock, whatever the device locale", () => {
 describe("doneRow started", () => {
   const NOWD = at(2026, 11, 19, 15, 0);
   test("today's push shows just the time; an earlier day is date-aware", () => {
-    const today = { id: "t", text: "t", ts: at(2026, 11, 19, 0, 5), at: at(2026, 11, 19, 1, 0), removed: true };
-    const earlier = { id: "e", text: "e", ts: at(2026, 11, 18, 16, 50), at: at(2026, 11, 19, 9, 0), removed: true };
+    const today = { id: "t", text: "t", startAt: at(2026, 11, 19, 0, 5), endAt: at(2026, 11, 19, 1, 0), removed: true };
+    const earlier = { id: "e", text: "e", startAt: at(2026, 11, 18, 16, 50), endAt: at(2026, 11, 19, 9, 0), removed: true };
     expect(doneRow(today, [today], "en-US", NOWD).start).toBe("00:05");
     expect(doneRow(earlier, [earlier], "en-US", NOWD).start).toBe("Wed 16:50");
   });
   test("an item with no end time still has a real start", () => {
-    const old = { id: "o", text: "o", ts: at(2026, 11, 19, 7, 0), removed: true };
+    const old = { id: "o", text: "o", startAt: at(2026, 11, 19, 7, 0), removed: true };
     expect(doneRow(old, [old], "en-US", NOWD)).toEqual({ start: "07:00", end: "\u2014", duration: "\u2014" });
   });
 });
@@ -342,18 +342,18 @@ describe("timeline agrees with timeOnTop and with a brute-force oracle", () => {
       const roll = r();
       if (roll < 0.5 || !stack.length) {
         t = Math.max(t, lastPush + 1);
-        const x = { id: "i" + i, text: "t" + i, ts: t, at: t, removed: false };
+        const x = { id: "i" + i, text: "t" + i, startAt: t, endAt: t, removed: false };
         lastPush = t;
         items.push(x);
         stack.push(x);
       } else if (roll < 0.8) {
         const x = stack.pop();
         x.removed = true;
-        x.at = t;
+        x.endAt = t;
       } else {
         const x = stack.splice(Math.floor(r() * stack.length), 1)[0]; // dropped from anywhere
         x.removed = true;
-        x.at = t;
+        x.endAt = t;
       }
     }
     return items;
@@ -361,9 +361,9 @@ describe("timeline agrees with timeOnTop and with a brute-force oracle", () => {
   // Independent: at every unit of time, the top is the live item with the greatest push time.
   function oracle(x, items) {
     let n = 0;
-    for (let u = x.ts; u < x.at; u++) {
+    for (let u = x.startAt; u < x.endAt; u++) {
       let top = null;
-      for (const y of items) if (y.ts <= u && (!y.removed || u < y.at) && (!top || y.ts > top.ts)) top = y;
+      for (const y of items) if (y.startAt <= u && (!y.removed || u < y.endAt) && (!top || y.startAt > top.startAt)) top = y;
       if (top === x) n++;
     }
     return n;
@@ -379,7 +379,7 @@ describe("timeline agrees with timeOnTop and with a brute-force oracle", () => {
         expect(t, msg).not.toBeNull();
         expect(t.onTop, msg).toBe(oracle(x, items));
         expect(timeOnTop(x, items), msg).toBe(t.onTop);
-        expect(t.wall, msg).toBe(x.at - x.ts);
+        expect(t.wall, msg).toBe(x.endAt - x.startAt);
         const rows = t.rows;
         expect(rows[0].kind, msg).toBe("pushed");
         expect(["popped", "dropped"], msg).toContain(rows.at(-1).kind);
@@ -405,7 +405,7 @@ describe("timeline agrees with timeOnTop and with a brute-force oracle", () => {
 describe("detailsFor: the words in the panel", () => {
   const D = at(2026, 11, 19, 9, 0);
   const m = (n) => D + n * MIN;
-  const mk = (id, text, a, b, removed = true) => ({ id, text, ts: m(a), at: b == null ? undefined : m(b), removed, seq: 1 });
+  const mk = (id, text, a, b, removed = true) => ({ id, text, startAt: m(a), endAt: b == null ? undefined : m(b), removed });
   const NOWD = at(2026, 11, 19, 15, 0);
 
   test("the worked example, exactly", () => {
@@ -430,7 +430,7 @@ describe("detailsFor: the words in the panel", () => {
   });
 
   test("an item pushed on an earlier day shows dated times", () => {
-    const x = { id: "x", text: "Old", ts: at(2026, 11, 18, 16, 50), at: at(2026, 11, 19, 9, 0), removed: true };
+    const x = { id: "x", text: "Old", startAt: at(2026, 11, 18, 16, 50), endAt: at(2026, 11, 19, 9, 0), removed: true };
     const d = detailsFor(x, [x], NOWD, "en-US");
     expect(d.summary).toBe("Started Wed 16:50 \u00b7 Ended 09:00");
     expect(d.rows[0].time).toBe("Wed 16:50");
@@ -459,8 +459,8 @@ describe("detailsFor: the words in the panel", () => {
 });
 
 describe("wasEdited", () => {
-  const A = { id: "A", text: "a", ts: 1000, at: 9000, removed: true, seq: 1 };
-  const B = { id: "B", text: "b", ts: 3000, at: 5000, removed: true, seq: 2 };
+  const A = { id: "A", text: "a", startAt: 1000, endAt: 9000, removed: true };
+  const B = { id: "B", text: "b", startAt: 3000, endAt: 5000, removed: true };
   test("false when nothing involved was edited", () => {
     expect(wasEdited(A, [A, B])).toBe(false);
   });
@@ -473,7 +473,7 @@ describe("wasEdited", () => {
     expect(wasEdited(A, [A, e])).toBe(true);
   });
   test("an unrelated edited item does not count", () => {
-    const far = { id: "Z", text: "z", ts: 50000, at: 60000, removed: true, seq: 3, edited_at: 1 };
+    const far = { id: "Z", text: "z", startAt: 50000, endAt: 60000, removed: true, edited_at: 1 };
     expect(wasEdited(A, [A, B, far])).toBe(false);
   });
 });
@@ -492,7 +492,7 @@ describe("an entry that has no derived timeline can still be opened", () => {
   const D = at(2026, 11, 19, 10, 40);
   const NOWD = at(2026, 11, 19, 15, 0);
   // "Shave": started 10:40:30 on one device and ended 10:40:05 on another (clock skew): ended before it began.
-  const shave = { id: "shave", text: "Shave", ts: D + 30_000, at: D + 5_000, removed: true, seq: 1 };
+  const shave = { id: "shave", text: "Shave", startAt: D + 30_000, endAt: D + 5_000, removed: true };
 
   test("the derived timeline is still null for it, as the row's dash says", () => {
     expect(timeline(shave, [shave])).toBeNull();
@@ -502,24 +502,24 @@ describe("an entry that has no derived timeline can still be opened", () => {
   test("but there are basic rows: pushed and ended, with no totals", () => {
     const t = timelineOrBasic(shave, [shave]);
     expect(t.rows.map((r) => [r.kind, r.t, r.onTop, r.wall])).toEqual([
-      ["pushed", shave.ts, null, null],
-      ["ended", shave.at, null, null],
+      ["pushed", shave.startAt, null, null],
+      ["ended", shave.endAt, null, null],
     ]);
   });
 
   test("a real timeline is returned unchanged", () => {
-    const x = { id: "x", text: "x", ts: D, at: D + 30 * 60000, removed: true };
+    const x = { id: "x", text: "x", startAt: D, endAt: D + 30 * 60000, removed: true };
     expect(timelineOrBasic(x, [x])).toEqual(timeline(x, [x]));
   });
 
   test("an entry with no end time at all shows just its push", () => {
-    const old = { id: "o", text: "o", ts: D, removed: true };
+    const old = { id: "o", text: "o", startAt: D, removed: true };
     expect(timelineOrBasic(old, [old]).rows.map((r) => r.kind)).toEqual(["pushed"]);
   });
 
   test("an item still on the stack has nothing to open, and junk times do not either", () => {
-    expect(timelineOrBasic({ id: "l", text: "l", ts: D, at: D, removed: false }, [])).toBeNull();
-    expect(timelineOrBasic({ id: "j", text: "j", ts: NaN, at: 5, removed: true }, [])).toBeNull();
+    expect(timelineOrBasic({ id: "l", text: "l", startAt: D, endAt: D, removed: false }, [])).toBeNull();
+    expect(timelineOrBasic({ id: "j", text: "j", startAt: NaN, endAt: 5, removed: true }, [])).toBeNull();
   });
 
   test("detailsFor shows the times with dashes for the totals", () => {
@@ -537,24 +537,24 @@ describe("an entry that has no derived timeline can still be opened", () => {
   });
 
   test("an entry with no end time: the summary says the end is unknown", () => {
-    const old = { id: "o", text: "o", ts: D, removed: true };
+    const old = { id: "o", text: "o", startAt: D, removed: true };
     expect(detailsFor(old, [old], NOWD, "en-US").summary).toBe("Started 10:40 \u00b7 Ended \u2014");
   });
 });
 
 describe("liveTimeline and detailsTimeline", () => {
-  const live = { id: "s-a", text: "x", ts: 1000, at: 1000, removed: false, seq: 1 };
+  const live = { id: "s-a", text: "x", startAt: 1000, endAt: 1000, removed: false };
   test("an item on the stack gets a one-row timeline with no end and no totals", () => {
     expect(liveTimeline(live)).toEqual({ start: 1000, end: null, onTop: null, wall: null, rows: [{ t: 1000, kind: "pushed", onTop: null, wall: null }], live: true });
   });
   test("a finished item has no live timeline, and detailsTimeline gives it its own", () => {
-    const done = { id: "s-b", text: "y", ts: 1000, at: 2000, removed: true, seq: 2 };
+    const done = { id: "s-b", text: "y", startAt: 1000, endAt: 2000, removed: true };
     expect(liveTimeline(done)).toBeNull();
     expect(detailsTimeline(done, [done]).rows.map((r) => r.kind)).toEqual(["pushed", "popped"]);
   });
   test("detailsTimeline opens a live item and nothing without a push time", () => {
     expect(detailsTimeline(live, [live]).live).toBe(true);
-    expect(detailsTimeline({ ...live, ts: NaN }, [])).toBeNull();
+    expect(detailsTimeline({ ...live, startAt: NaN }, [])).toBeNull();
     expect(detailsTimeline(undefined, [])).toBeNull();
   });
 });

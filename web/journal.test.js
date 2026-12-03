@@ -233,22 +233,22 @@ describe("the journal and the stack over it", () => {
     await a.sync.remove(p.id);
     t += 60_000;
     const done = a.sync.allItems()[0];
-    const edited = await a.sync.edit(p.id, { text: "new", ts: done.ts - 1000, at: done.at + 5000 });
-    expect(edited).toMatchObject({ text: "new", ts: done.ts - 1000, at: done.at + 5000 });
+    const edited = await a.sync.edit(p.id, { text: "new", startAt: done.startAt - 1000, endAt: done.endAt + 5000 });
+    expect(edited).toMatchObject({ text: "new", startAt: done.startAt - 1000, endAt: done.endAt + 5000 });
     expect(edited.edited_at).toBeDefined();
     await a.sync.syncNow();
     const log = w.server.current.store.actions();
-    expect(log.find((x) => x.kind === "push").at).toBe(done.ts); // never rewritten
+    expect(log.find((x) => x.kind === "push").at).toBe(done.startAt); // never rewritten
     expect(log.filter((x) => x.kind === "edit")).toHaveLength(3);
-    expect(served(w)[0]).toMatchObject({ text: "new", first: { start: { at: done.ts - 1000 } } });
+    expect(served(w)[0]).toMatchObject({ text: "new", first: { start: { at: done.startAt - 1000 } } });
   });
 
   test("edit on an item on the stack changes its title and push time, and ignores an end time", async () => {
     const w = world();
     const a = await started(w.mkClient());
     const p = await a.sync.push("old");
-    expect(await a.sync.edit(p.id, { at: 5 })).toBeNull();
-    expect((await a.sync.edit(p.id, { ts: p.ts - 60_000 })).ts).toBe(p.ts - 60_000);
+    expect(await a.sync.edit(p.id, { endAt: 5 })).toBeNull();
+    expect((await a.sync.edit(p.id, { startAt: p.startAt - 60_000 })).startAt).toBe(p.startAt - 60_000);
     expect((await a.sync.edit(p.id, { text: "new" })).text).toBe("new");
   });
 
@@ -276,7 +276,7 @@ describe("the journal and the stack over it", () => {
     const p = await a.sync.push("x");
     t += 1000;
     await a.sync.remove(p.id);
-    await a.sync.edit(p.id, { at: t + 3_600_000 }); // an hour ahead: refused
+    await a.sync.edit(p.id, { endAt: t + 3_600_000 }); // an hour ahead: refused
     await a.sync.push("fine");
     await a.sync.syncNow();
     expect(a.statuses.some((s) => s.state === "error")).toBe(true);
@@ -298,6 +298,37 @@ describe("the journal and the stack over it", () => {
     const s = w.server.current.store;
     expect(s.actions().map((x) => x.kind)).toEqual(["push", "push", "pop"]);
     expect(texts(a)).toEqual(["this too"]);
+  });
+
+  test("edited_at does not change when a pending edit is acked, though the server's clock differs", async () => {
+    const t = 10_000_000;
+    const w = world(() => t + 7_000);
+    const a = await started(w.mkClient({ now: () => t }));
+    const p = await a.sync.push("old");
+    a.ctl.online = false;
+    await a.sync.edit(p.id, { text: "new" });
+    const pending = a.sync.journal.actions().find((x) => x.kind === "edit");
+    expect(pending.ts).toBeUndefined();
+    const before = a.sync.allItems()[0].edited_at;
+    expect(before).toBe(t);
+    a.ctl.online = true;
+    await a.sync.syncNow();
+    expect(a.sync.journal.actions().find((x) => x.kind === "edit").ts).toBe(t + 7_000);
+    expect(a.sync.allItems()[0].edited_at).toBe(before);
+  });
+
+  test("a pending action saved by an older copy (device clock in ts, no madeAt) still loads in order and is sent", async () => {
+    const w = world();
+    const storage = memStorage();
+    await storage.putAction({ id: "a-aaa2", ts: 2000, at: 2000, kind: "push", target: "s-bbbb", data: { text: "second" }, sent: false });
+    await storage.putAction({ id: "a-zzz1", ts: 1000, at: 1000, kind: "push", target: "s-aaaa", data: { text: "first" }, sent: false });
+    const a = w.mkClient({ storage });
+    a.ctl.online = false;
+    await a.sync.start();
+    expect(a.sync.journal.actions().map((x) => x.id)).toEqual(["a-zzz1", "a-aaa2"]);
+    a.ctl.online = true;
+    await a.sync.syncNow();
+    expect(served(w).map((i) => i.text)).toEqual(["first", "second"]);
   });
 
   test("a device that restarts keeps its pending actions and sends them", async () => {
@@ -368,15 +399,15 @@ describe("the Later queue and notes over the journal", () => {
     const a = await started(w.mkClient({ now: () => t }));
     const n = await a.notes.add("hello");
     t += 1000;
-    const e = await a.notes.edit(n.id, { text: "hi", ts: n.ts - 5000 });
-    expect(e).toMatchObject({ text: "hi", ts: n.ts - 5000 });
-    expect(await a.notes.edit(n.id, { ts: t + 10_000 })).toBeNull(); // not in the future
+    const e = await a.notes.edit(n.id, { text: "hi", at: n.at - 5000 });
+    expect(e).toMatchObject({ text: "hi", at: n.at - 5000 });
+    expect(await a.notes.edit(n.id, { at: t + 10_000 })).toBeNull(); // not in the future
     await a.notes.remove(n.id);
     expect(a.notes.notes()).toEqual([]);
     await a.notes.restore(n.id);
     expect(a.notes.notes().map((x) => x.text)).toEqual(["hi"]);
     await a.sync.syncNow();
-    expect((w.server.current.store.state().notes)[n.id]).toMatchObject({ text: "hi", removed: false, at: n.ts - 5000 });
+    expect((w.server.current.store.state().notes)[n.id]).toMatchObject({ text: "hi", removed: false, at: n.at - 5000 });
   });
 });
 
@@ -463,7 +494,7 @@ describe("the journal keeps its state up to date without rebuilding it", () => {
         else if (r < 0.32 && it) await c.sync.drop(it.id);
         else if (r < 0.39 && it) await c.sync.restore(it.id);
         else if (r < 0.45 && it) await c.sync.edit(it.id, { text: `e${step}` });
-        else if (r < 0.5 && it) await c.sync.edit(it.id, { ts: Date.now() + (rand() < 0.3 ? 3_600_000 : -Math.floor(rand() * 600000)), at: Date.now() - Math.floor(rand() * 60000) }); // an hour ahead is refused
+        else if (r < 0.5 && it) await c.sync.edit(it.id, { startAt: Date.now() + (rand() < 0.3 ? 3_600_000 : -Math.floor(rand() * 600000)), endAt: Date.now() - Math.floor(rand() * 60000) }); // an hour ahead is refused
         else if (r < 0.54 && it) await c.sync.delete(it.id);
         else if (r < 0.57 && it) await c.sync.undelete(it.id);
         else if (r < 0.61 && it) await c.sync.pushAgain(it.id);
@@ -507,7 +538,7 @@ describe("order on equal times: the start action's n, not the id", () => {
     await faster.sync.syncNow();
     await other.sync.syncNow();
     for (const c of [fast, faster, other]) {
-      expect(c.sync.stack().map((r) => r.ts)).toEqual([T, T]);
+      expect(c.sync.stack().map((r) => r.startAt)).toEqual([T, T]);
       expect(atTop(c.sync.stack())).toEqual(["second", "first"]);
     }
     const st = await (await w.server.current.app.fetch(new Request("http://t/api/state"))).json();
@@ -540,7 +571,7 @@ describe("order on equal times: the start action's n, not the id", () => {
     await here.sync.syncNow();
     here.ctl.online = false;
     await here.sync.push("pending");
-    expect(here.sync.stack().map((r) => r.ts)).toEqual([T, T]);
+    expect(here.sync.stack().map((r) => r.startAt)).toEqual([T, T]);
     expect(atTop(here.sync.stack())).toEqual(["pending", "acked"]);
     here.ctl.online = true;
     await here.sync.syncNow();
