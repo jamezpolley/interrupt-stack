@@ -1,6 +1,6 @@
 # Glossary
 
-What the words in this project mean: in the code, on the wire (`POST /api/sync`, `/api/state`) and on screen. Each entry says where the term lives. Where the code uses one word for two things, the entry says so and the [Inconsistencies](#inconsistencies) section at the end lists the places, with a recommended single meaning. Nothing in the code has been renamed to match this file yet.
+What the words in this project mean: in the code, on the wire (`POST /api/sync`, `/api/state`) and on screen. Each entry says where the term lives. Where the code uses one word for two things, the entry says so and the [Inconsistencies](#inconsistencies) section at the end lists the places, with a recommended single meaning. Entries marked Resolved have been fixed in the code.
 
 ## The stack and what you do with it
 
@@ -34,7 +34,7 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 **Edit.** A correction. An `edit` action with no `ref` and `data.text` changes the text; one with a `ref` and `data.at` changes the time of the action it names. The original action is never changed; the latest edit wins (`prepare` in `web/reduce.js`). On screen, **Edit** in the details card (`web/edit.js`).
 
-**Edited.** A row has `edited_at` (the `ts` of its latest edit) when its text or one of its stay's times was corrected (`editedTs`, `web/rows.js`). Shown as a small "edited" mark.
+**Edited.** A row has `edited_at` (the `at` of its latest edit, so it does not change when the edit is acknowledged) when its text or one of its stay's times was corrected (`editedAt`, `web/rows.js`). Shown as a small "edited" mark.
 
 **Done today.** The list of stays that ended since local midnight, and the notes of the day, newest first (`completedToday` in `web/today.js` for stays; notes are added in `web/app.js`). One entry per stay.
 
@@ -76,7 +76,7 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 **Epoch.** A random id for the server's database (`meta.epoch`). If it changes, or the cursor goes backwards, the device treats the database as replaced and re-sends its whole journal (`web/journal.js`, `pass`).
 
-**`ts` (on an action).** The server's clock when it received the action. Never sent by a client, never changed. Pending actions in the browser carry the device's clock here until acknowledged (see Inconsistencies).
+**`ts` (on an action).** The server's clock when it received the action. Never sent by a client, never changed. Only on actions: a pending action in the browser has none until the server sends it back (it has `madeAt`, the device's clock, used only to keep pending actions in order across a reload; `web/journal.js`).
 
 **`at` (on an action).** When the person says it happened. Never later than `ts` (clamped by `put`, `server/actions.ts`), never changed. An edit's `data.at` is a corrected `at` for the action its `ref` names.
 
@@ -94,7 +94,7 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 **Projection.** What the reducer derives for one target (`project.items`, `project.notes`, `project.queue` in `web/reduce.js`). An item's projection holds its stays as `raw` (start and end actions), which `project.items` turns into `intervals`. The spec's word for the derived tables; the server does not store them, it re-reduces on demand (`store.state()`).
 
-**Row.** A flat record the screens and `/api/state` read, made from the reducer's state by `web/rows.js`. One item row per stay (`itemRows`, made by `itemStays` for one item), plus `queueRows` (`queueRow`) and `noteRows` (`noteRow`). In rows, `ts` and `at` mean something else; see Inconsistencies.
+**Row.** A flat record the screens and `/api/state` read, made from the reducer's state by `web/rows.js`. One item row per stay (`itemRows`, made by `itemStays` for one item), plus `queueRows` (`queueRow`) and `noteRows` (`noteRow`). Rows carry only the person's (effective) times: an item row has `startAt` and, once the stay has ended, `endAt`; a note or Later row has `at`. Rows have no `ts`.
 
 **Row id.** `<itemId>` for the first stay, `<itemId>~<k>` for later ones (`rowId`, `parseRowId`, `web/rows.js`). `itemId` is the target; `k` is the stay's index.
 
@@ -132,25 +132,25 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 ## Inconsistencies
 
-Places where one word means two things, or one thing has two words. Each has a recommended single meaning. No code is changed here.
+Places where one word means two things, or one thing has two words. Each has a recommended single meaning. Resolved ones say where they were fixed.
 
-1. **`ts` and `at` mean different things on actions and on rows.** On an action (`server/actions.ts:5`, `web/reduce.js:3`) `ts` is server receipt and `at` the person's time. On an item row (`web/rows.js:35-36`) `ts` is the stay's start and `at` its end, both the person's (effective) times; `/api/state` and `/api/day` filter and sort on those (`server/app.ts:167-178`). The edit code follows the row meaning (`web/sync.js:128,138-139`, `web/edit.js:15-19,30-31`, `web/notes.js:36,43`), and `web/times.js` reads `x.ts`/`x.at` as start/end throughout. Recommend: keep `ts`/`at` for actions only; rename row fields `startAt`/`endAt` (notes: `at`).
-2. **Pending actions carry the device clock in `ts`.** `web/journal.js:7,205` stamps `ts = now` on the device; `web/journal.js:82` sorts pending by it, and `editedTs` (`web/rows.js:17`) reads `a.ts`, so `edited_at` changes value when an edit is acked. Recommend: `ts` is only ever the server's; pending actions have none (order them by when they were appended).
-3. **`queueRows` and `noteRows` duplicate or rename times.** `web/rows.js:53` sets `ts: q.at, at: q.at`; `web/rows.js:61` puts the note's person time in `ts`, while the reducer's note has both `at` and a server `ts` (`web/reduce.js:86,94`). Recommend: one field, `at`, for the person's time on both.
+1. **`ts` and `at` meant different things on actions and on rows.** Resolved (#58): `ts`/`at` are for actions only; an item row has `startAt`/`endAt`, and `/api/state`, `/api/day`, the edit code and `web/times.js` use those.
+2. **Pending actions carried the device clock in `ts`.** Resolved (#58): a pending action has no `ts`; `madeAt` orders pending actions across a reload (`web/journal.js:7-9,120-122`), and `edited_at` is the edit's `at`.
+3. **`queueRows` and `noteRows` duplicated or renamed times.** Resolved (#58): both have one field, `at`, the person's time.
 4. **`seq: 0` was a dead field.** Resolved (#57): rows carry `startN` instead, and ties in stack, Later and note order break on it.
 5. **`n` is exposed as `interrupt_stack_seq`.** `server/app.ts:72-74`. Recommend: call the log's counter `n` (or "cursor") everywhere.
 6. **Two kinds of `origin`.** Resolved (#56): `origin` is the device that sent an action; the item a push was made from is `data.from`. Old pushes' `data.origin` and the legacy `items.origin` column are read as `from`.
-7. **Interval vs stay.** The reducer and spec say `intervals` (`web/reduce.js:72-78`, spec section 2); rows, the README and the UI say stay (`web/rows.js:3-4`, `web/app.js:522-523`). Recommend: "stay" in prose and UI; it is fine for `intervals` to stay as the reducer's field name if this glossary records that they are the same thing.
+7. **Interval vs stay.** The reducer and spec say `intervals` (`web/reduce.js:72-78`, spec section 2); rows, the README and the UI say stay (`web/rows.js:4-5`, `web/app.js:522-523`). Recommend: "stay" in prose and UI; it is fine for `intervals` to stay as the reducer's field name if this glossary records that they are the same thing.
 8. **"Drop" means three things.** A stack `drop` action that flags a buried item (`web/sync.js:100-110`); the Later **Drop** button, which is a `dequeue` (`web/queue.js:48-51`); and the timeline row kind `dropped`, which is computed from times and means "ended from underneath something still on top", whether or not a `drop` action exists (`web/times.js:52,74-79,171`). The CSS class `drop` is also on the **Details** buttons (`web/app.js:100,146`). Recommend: "drop" for the stack action only; call the Later one "remove" on screen or in code consistently, and rename the timeline kind (for example `ended-under`).
 9. **"Restore" was retired but is still the code's word for undo.** Spec decision 5 (`docs/superpowers/specs/2026-11-23-data-model-design.md:327`) retires it; `restore()` remains in `web/sync.js:113`, `web/queue.js:54`, `web/notes.js:56`, and is called from `web/app.js:668-669`. Recommend: "undo" (`void`, `requeue`, `undelete` underneath).
-10. **`removed` means four things.** On an item row, the stay has ended (`web/rows.js:37`); on a note, it was deleted (`web/reduce.js:89`); on a Later row, it was dropped or started (`web/reduce.js:104-105`); in the metrics, `state="removed"` is ended items (`server/app.ts:67`, `server/store.ts:43,218`). Items use `deleted` for deletion (`web/reduce.js:51,67`). The undo toast says "Removed:" for a pop or drop (`web/app.js:636`). Recommend: `ended` for stays, `deleted` for deletion on both items and notes, `removed` for Later only.
+10. **`removed` means four things.** On an item row, the stay has ended (`web/rows.js:58`); on a note, it was deleted (`web/reduce.js:89`); on a Later row, it was dropped or started (`web/reduce.js:104-105`); in the metrics, `state="removed"` is ended items (`server/app.ts:67`, `server/store.ts:43,218`). Items use `deleted` for deletion (`web/reduce.js:51,67`). The undo toast says "Removed:" for a pop or drop (`web/app.js:636`). Recommend: `ended` for stays, `deleted` for deletion on both items and notes, `removed` for Later only.
 11. **`remove()` is pop on the stack and delete on notes.** `web/sync.js:95` vs `web/notes.js:50`. Recommend: `pop()` and `delete()`.
-12. **"Start" is the Later operation and also every module's initialiser.** The `start` kind and **Start** button vs `queue.promote` (`web/queue.js:64`), while `start()` on the journal, stack, queue and notes means "load and begin" (`web/journal.js:182`, `web/sync.js:54`, `web/queue.js:31`, `web/notes.js:17`). Recommend: rename `promote` to `startRow` (or similar) so the code says start where the UI does; leave the initialisers.
+12. **"Start" is the Later operation and also every module's initialiser.** The `start` kind and **Start** button vs `queue.promote` (`web/queue.js:64`), while `start()` on the journal, stack, queue and notes means "load and begin" (`web/journal.js:232`, `web/sync.js:54`, `web/queue.js:31`, `web/notes.js:17`). Recommend: rename `promote` to `startRow` (or similar) so the code says start where the UI does; leave the initialisers.
 13. **"Live" means three things.** `item.live` (last stay not ended, `web/reduce.js:78`); `live` inside `prepare` (the actions left after voids, `web/reduce.js:39`); and a "live" Later row (not removed, `web/queue.js:77`, README "Queue"). Recommend: "live" only for an item on the stack; call the others "effective actions" and "queued".
 14. **Queue vs Later.** Code says queue (`state.queue`, `createQueue`, `queueRows`, `interrupt_stack_queue_items`), the action kind and `/api/state` key say `later` (`server/app.ts:177`), and the screen says Later. The queue metric's help text calls its rows "items" (`server/app.ts:68`). This is deliberate (`QUEUE_LABEL`), but "item" should mean a stack item only. Recommend: "Later" in prose, "queue" in code, and "rows" (not items) for its entries.
-15. **`edited_at` holds a `ts`.** `web/rows.js:42,61` name the latest edit's receipt time `edited_at`, though `_at` elsewhere means the person's time. Recommend: `edited_ts`, or document it as receipt time.
+15. **`edited_at` held a `ts`.** Resolved (#58): it is the latest edit's `at` (`editedAt`, `web/rows.js:15-20`).
 16. **`web/edit.js` is labelled PROTOTYPE** (`web/edit.js:1`) but is the details card's live edit logic, imported by `web/app.js:11`. Recommend: drop the label.
-17. **Pending vs unsent vs `sent: false`.** The journal says pending (`web/journal.js:34`), storage says `sent: false` (`web/journal.js:79,89`), and the status and README say unsent (`web/status-text.js:15`, README "How it works"). Recommend: "pending" in code and docs; "unsent" is fine as the on-screen word if this glossary records it.
+17. **Pending vs unsent vs `sent: false`.** The journal says pending (`web/journal.js:39`), storage says `sent: false` (`web/journal.js:117,129`), and the status and README say unsent (`web/status-text.js:15`, README "How it works"). Recommend: "pending" in code and docs; "unsent" is fine as the on-screen word if this glossary records it.
 18. **One number, four names: cursor, `since`, "counter", `actionsCursor()`.** A device's highest received `n` is the cursor (`web/journal.js`); inside the server the same number is `since` (`syncActions`, `server/store.ts`, `postSync`, `server/app.ts`); the README and `web/events.js` call the stream's version a "counter"; and `actionsCursor()` (`server/store.ts`) is the server's own highest `n`, which is not a cursor. Recommend: `cursor` for the highest `n` a device has, and `lastN()` for the server's highest.
 19. **Static version: `LOCAL_ONLY`, `local`, "static".** The config flag is `LOCAL_ONLY` (`web/config.js`, `web/app.js`), the journal, sync and status code take a `local` option (`web/journal.js`, `web/sync.js`, `web/upgrade.js`, `web/status-text.js`), and the README, `scripts/build-static.ts` and the Debug panel (`mode: "static"`) say static. Recommend: "static" everywhere (`STATIC`, `opts.static`).
 20. **Rejected vs refused.** The wire key is `rejected` (`server/store.ts`, `web/journal.js`); the journal's list, the Sync problem status and the README say refused (`refused`, `web/journal.js`; `web/status-text.js`). Recommend: "rejected", since it is already the wire key.

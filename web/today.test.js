@@ -3,7 +3,7 @@ import { completedToday } from "./today.js";
 
 // Built with the local-time constructor so the tests mean the same thing in any time zone.
 const at = (y, mo, d, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
-const item = (id, removed, when, extra = {}) => ({ id, text: id, ts: when - 1000, at: when, removed, seq: 1, ...extra });
+const item = (id, removed, when, extra = {}) => ({ id, text: id, startAt: when - 1000, endAt: when, removed, ...extra });
 const NOW = at(2026, 11, 18, 15, 30);
 
 describe("completed today", () => {
@@ -31,7 +31,7 @@ describe("completed today", () => {
   });
 
   test("an item stored before removal times existed falls back to its push time", () => {
-    const old = { id: "old", text: "old", ts: at(2026, 11, 18, 8, 0), removed: true, seq: 1 };
+    const old = { id: "old", text: "old", startAt: at(2026, 11, 18, 8, 0), removed: true };
     expect(completedToday([old], NOW).map((i) => i.id)).toEqual(["old"]);
   });
 });

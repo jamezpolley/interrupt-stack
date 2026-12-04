@@ -183,7 +183,8 @@ are served from the projections and old-shape writes are translated into actions
 
 ## 3. Time semantics (summary; detailed rules wait for the owner's go-ahead on the above)
 
-- `ts` is always the server's clock at receipt. Never sent by clients, never edited.
+- `ts` is always the server's clock at receipt. Never sent by clients, never edited. A pending action in the client's
+  journal has no `ts` until the server sends it back (it keeps `madeAt`, the device clock, only to order pending actions).
 - `at` is always the person's time. Clamped to `min(sent, ts)` when stored (fixes W4's unclamped new rows). An edit
   more than 5 minutes ahead is refused, as now.
 - A person's edit is an `edit` action. The *effective* time is the latest edit; the original stays in the log.
@@ -280,7 +281,9 @@ once (`web/upgrade.js`). `counts()` for the metrics now come from the reducer.
 `from`/`to` (its own local midnight), so the server needs no time zones.
 
 - `GET /api/state?from=&to=` returns `{ epoch, cursor, now, stack, later, done, notes, context }`: the current
-  projection for a new device (the cursor then syncs incrementally).
+  projection for a new device (the cursor then syncs incrementally). Rows use the person's (effective) times only: a stay
+  has `startAt` and, once ended, `endAt`; a note or Later row has `at`; `edited_at` is the `at` of the latest edit. `ts`
+  appears only on actions.
 - `GET /api/day?from=&to=` returns what happened in that window, including pushed-but-not-ended items.
 - `GET /api/items/:id/history` returns that item's actions oldest first: for answering "what happened to this
   item". The owner declined an `events` read endpoint earlier; this one is narrow and debug-only (section 9).

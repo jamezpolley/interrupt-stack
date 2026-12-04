@@ -27,14 +27,14 @@ export function createNotes({ stack, now = () => Date.now(), onChange = () => {}
       return get(id);
     },
 
-    /** Correct a note: `fields` may hold text and ts. Anything invalid is ignored, a time in the future is ignored, and nothing is written when nothing changes. */
+    /** Correct a note: `fields` may hold text and at. Anything invalid is ignored, a time in the future is ignored, and nothing is written when nothing changes. */
     async edit(id, fields = {}) {
       const n = get(id);
       if (!n || n.removed) return null;
       const made = [];
       const text = typeof fields.text === "string" ? fields.text.trim() : "";
       if (text && text.length <= MAX_TEXT && text !== n.text) made.push({ kind: "edit", target: id, data: { text } });
-      if (Number.isFinite(fields.ts) && fields.ts >= 0 && fields.ts <= now() && fields.ts !== n.ts) made.push({ kind: "edit", target: id, ref: n.action, data: { at: fields.ts } });
+      if (Number.isFinite(fields.at) && fields.at >= 0 && fields.at <= now() && fields.at !== n.at) made.push({ kind: "edit", target: id, ref: n.action, data: { at: fields.at } });
       if (!made.length) return null;
       await journal.append(made);
       return get(id);

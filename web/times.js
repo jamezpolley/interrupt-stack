@@ -12,18 +12,18 @@ const ok = (n) => typeof n === "number" && Number.isFinite(n);
  * At any moment the item on top is the live item with the greatest push time. For a removed item X, anything pushed
  * while X was live (strictly after X, strictly before X ended) sat above X from its own push until it ended, was
  * removed, or X itself ended, whichever came first. Those spans are merged (overlaps and touching spans count once)
- * into "covers"; X was on top for everything in [ts, at] outside the covers.
+ * into "covers"; X was on top for everything in [startAt, endAt] outside the covers.
  * An item above that is removed but has no end time is assumed to have lasted until X ended.
  * Returns null when there is no real answer (not removed, no end time, junk values, ended before it began).
  */
 function derive(x, items) {
-  if (!x || !x.removed || !ok(x.ts) || !ok(x.at) || x.at < x.ts) return null;
+  if (!x || !x.removed || !ok(x.startAt) || !ok(x.endAt) || x.endAt < x.startAt) return null;
   const above = [];
   for (const y of items) {
-    if (y === x || y.id === x.id || !ok(y.ts) || !(y.ts > x.ts && y.ts < x.at)) continue;
-    const rawEnd = y.removed && ok(y.at) ? y.at : Infinity;
-    const end = Math.min(rawEnd, x.at);
-    if (end > y.ts) above.push({ y, start: y.ts, end, rawEnd });
+    if (y === x || y.id === x.id || !ok(y.startAt) || !(y.startAt > x.startAt && y.startAt < x.endAt)) continue;
+    const rawEnd = y.removed && ok(y.endAt) ? y.endAt : Infinity;
+    const end = Math.min(rawEnd, x.endAt);
+    if (end > y.startAt) above.push({ y, start: y.startAt, end, rawEnd });
   }
   above.sort((p, q) => byTop(q.y, p.y)); // bottom first
   const covers = [];
@@ -44,7 +44,7 @@ const coveredLength = (covers) => covers.reduce((n, c) => n + (c.end - c.start),
  */
 export function timeOnTop(x, items) {
   const d = derive(x, items);
-  return d ? Math.max(0, x.at - x.ts - coveredLength(d.covers)) : null;
+  return d ? Math.max(0, x.endAt - x.startAt - coveredLength(d.covers)) : null;
 }
 
 /**
@@ -60,25 +60,25 @@ export function timeline(x, items) {
   const total = (t) => {
     let covered = 0;
     for (const c of d.covers) covered += Math.max(0, Math.min(c.end, t) - Math.min(c.start, t));
-    return Math.max(0, t - x.ts - covered);
+    return Math.max(0, t - x.startAt - covered);
   };
-  const row = (t, kind, other) => ({ t, kind, ...(other ? { who: other.text, whoId: other.id } : {}), onTop: total(t), wall: t - x.ts });
-  const rows = [row(x.ts, "pushed")];
+  const row = (t, kind, other) => ({ t, kind, ...(other ? { who: other.text, whoId: other.id } : {}), onTop: total(t), wall: t - x.startAt });
+  const rows = [row(x.startAt, "pushed")];
   let dropped = null;
   for (const c of d.covers) {
     rows.push(row(c.start, "paused", c.members[0].y));
-    if (c.end < x.at) {
+    if (c.end < x.endAt) {
       // the item that ended last (and was pushed last, if tied) is the one whose end gave the top back
       const last = c.members.filter((m) => m.end === c.end).sort((p, q) => byTop(p.y, q.y))[0];
       rows.push(row(c.end, "back", last.y));
     } else {
-      const still = c.members.filter((m) => m.rawEnd > x.at).sort((p, q) => byTop(p.y, q.y))[0];
+      const still = c.members.filter((m) => m.rawEnd > x.endAt).sort((p, q) => byTop(p.y, q.y))[0];
       if (still) dropped = still.y;
       else rows.push(row(c.end, "back", c.members.filter((m) => m.end === c.end).sort((p, q) => byTop(p.y, q.y))[0].y)); // all ended at the very instant it did
     }
   }
-  rows.push(row(x.at, dropped ? "dropped" : "popped", dropped));
-  return { start: x.ts, end: x.at, onTop: total(x.at), wall: x.at - x.ts, rows };
+  rows.push(row(x.endAt, dropped ? "dropped" : "popped", dropped));
+  return { start: x.startAt, end: x.endAt, onTop: total(x.endAt), wall: x.endAt - x.startAt, rows };
 }
 
 /**
@@ -89,10 +89,10 @@ export function timeline(x, items) {
 export function timelineOrBasic(x, items) {
   const t = timeline(x, items);
   if (t) return t;
-  if (!x || !x.removed || !ok(x.ts)) return null;
-  const rows = [{ t: x.ts, kind: "pushed", onTop: null, wall: null }];
-  if (ok(x.at)) rows.push({ t: x.at, kind: "ended", onTop: null, wall: null });
-  return { start: x.ts, end: ok(x.at) ? x.at : null, onTop: null, wall: null, rows, basic: true };
+  if (!x || !x.removed || !ok(x.startAt)) return null;
+  const rows = [{ t: x.startAt, kind: "pushed", onTop: null, wall: null }];
+  if (ok(x.endAt)) rows.push({ t: x.endAt, kind: "ended", onTop: null, wall: null });
+  return { start: x.startAt, end: ok(x.endAt) ? x.endAt : null, onTop: null, wall: null, rows, basic: true };
 }
 
 /**
@@ -100,8 +100,8 @@ export function timelineOrBasic(x, items) {
  * not ended, so there are no totals). Null if it is not live.
  */
 export function liveTimeline(x) {
-  if (!x || x.removed || !ok(x.ts)) return null;
-  return { start: x.ts, end: null, onTop: null, wall: null, rows: [{ t: x.ts, kind: "pushed", onTop: null, wall: null }], live: true };
+  if (!x || x.removed || !ok(x.startAt)) return null;
+  return { start: x.startAt, end: null, onTop: null, wall: null, rows: [{ t: x.startAt, kind: "pushed", onTop: null, wall: null }], live: true };
 }
 
 /** The timeline for any entry the details card can open: finished (with totals, or basic) or still on the stack. */
@@ -156,10 +156,10 @@ const DASH = "—";
  * neither: its push time is not an end time, so both show a dash. `all` is every item, removed ones included.
  */
 export function doneRow(item, all, locale, nowMs = Date.now()) {
-  const start = formatStart(item.ts, nowMs, locale); // the time today, date-aware for an earlier day
-  if (!ok(item.at)) return { start, end: DASH, duration: DASH };
+  const start = formatStart(item.startAt, nowMs, locale); // the time today, date-aware for an earlier day
+  if (!ok(item.endAt)) return { start, end: DASH, duration: DASH };
   const d = formatDuration(timeOnTop(item, all));
-  return { start, end: formatClock(item.at), duration: d || DASH };
+  return { start, end: formatClock(item.endAt), duration: d || DASH };
 }
 
 export const totalText = (ms) => (ms == null ? "\u2014" : ms === 0 ? "0 min" : formatDuration(ms));
@@ -177,7 +177,7 @@ export const describeRow = (r) => WHAT[r.kind](r);
 
 /**
  * Whether this item's numbers rest on an edit: it was edited itself, or an item in its timeline (one pushed above it)
- * was, since that moves its totals too. `edited_at` is set by the server (or locally, at once) when an edit changes something.
+ * was, since that moves its totals too. `edited_at` is the `at` of the latest edit that changed something.
  */
 export function wasEdited(item, all) {
   if (item?.edited_at != null) return true;
