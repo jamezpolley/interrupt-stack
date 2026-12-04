@@ -66,7 +66,7 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 **Action log (the log).** The append-only `actions` table, the only source of truth. Everything shown is derived from it. Columns in `server/actions.ts`, `CREATE_ACTIONS`.
 
-**`id` (action id).** Made by the device (`a-…`, `auto-a-…` for an auto-pop; `ev-…` and `syn-…` for converted legacy data). A resend of an id the server already has is ignored.
+**`id` (action id).** Made by the device (`a-…`, `auto-a-…` for an auto-pop; `ev-…` and `syn-…` for converted legacy data, `imp-…` for the old rows a device imports into its journal, `web/upgrade.js`). A resend of an id the server already has is ignored.
 
 **`n`.** The action's place in the log: the server's order of receipt, `INTEGER PRIMARY KEY AUTOINCREMENT`. State is always built in `n` order. Also the sync cursor. Exposed as the metric `interrupt_stack_seq`.
 
@@ -82,7 +82,7 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 **Kind.** The action's type, a plain string. The full list is `KINDS` in `server/store.ts`: `push`, `push-again`, `pop`, `drop`, `edit`, `void`, `delete`, `undelete` (items), `note` (notes), `later`, `dequeue`, `requeue`, `start` (Later). Each target takes only some kinds (`KINDS_FOR`, `server/store.ts`): items the item kinds, notes `note` with `edit`, `void`, `delete` and `undelete`, Later rows the Later kinds with `edit` and `void`. The server refuses a kind on the wrong target and any `data` key the kind does not allow. The reducer ignores a kind it does not know.
 
-**Target.** The id of what an action acts on. The prefix says what it is: `s-` an item, `q-` a Later row, `n-` a note (`TARGET_RE`, `server/store.ts`; `kindOf`, `web/reduce.js`). Other ids are not targets: `a-` action ids, `auto-` auto-pops, `ev-`/`syn-` converted legacy actions.
+**Target.** The id of what an action acts on. The prefix says what it is: `s-` an item, `q-` a Later row, `n-` a note (`TARGET_RE`, `server/store.ts`; `kindOf`, `web/reduce.js`). Other ids are not targets: `a-` action ids, `auto-` auto-pops, `ev-`/`syn-` converted legacy actions, `imp-` imported old browser rows.
 
 **`ref`.** On an `edit` (time) or a `void`: the id of the earlier action it corrects or cancels.
 
@@ -139,3 +139,12 @@ Places where one word means two things, or one thing has two words. Each has a r
 15. **`edited_at` holds a `ts`.** `web/rows.js:42,61` name the latest edit's receipt time `edited_at`, though `_at` elsewhere means the person's time. Recommend: `edited_ts`, or document it as receipt time.
 16. **`web/edit.js` is labelled PROTOTYPE** (`web/edit.js:1`) but is the details card's live edit logic, imported by `web/app.js:11`. Recommend: drop the label.
 17. **Pending vs unsent vs `sent: false`.** The journal says pending (`web/journal.js:34`), storage says `sent: false` (`web/journal.js:79,89`), and the status and README say unsent (`web/status-text.js:15`, README "How it works"). Recommend: "pending" in code and docs; "unsent" is fine as the on-screen word if this glossary records it.
+18. **One number, four names: cursor, `since`, "counter", `actionsCursor()`.** A device's highest received `n` is the cursor (`web/journal.js`); inside the server the same number is `since` (`syncActions`, `server/store.ts`, `postSync`, `server/app.ts`); the README and `web/events.js` call the stream's version a "counter"; and `actionsCursor()` (`server/store.ts`) is the server's own highest `n`, which is not a cursor. Recommend: `cursor` for the highest `n` a device has, and `lastN()` for the server's highest.
+19. **Static version: `LOCAL_ONLY`, `local`, "static".** The config flag is `LOCAL_ONLY` (`web/config.js`, `web/app.js`), the journal, sync and status code take a `local` option (`web/journal.js`, `web/sync.js`, `web/upgrade.js`, `web/status-text.js`), and the README, `scripts/build-static.ts` and the Debug panel (`mode: "static"`) say static. Recommend: "static" everywhere (`STATIC`, `opts.static`).
+20. **Rejected vs refused.** The wire key is `rejected` (`server/store.ts`, `web/journal.js`); the journal's list, the Sync problem status and the README say refused (`refused`, `web/journal.js`; `web/status-text.js`). Recommend: "rejected", since it is already the wire key.
+21. **Acked vs acknowledged.** Both spellings are used for the same state (`acked` in `web/journal.js`, `web/rows.js` and the tests; "acknowledged" in `web/journal.js` comments and the README). Recommend: "acked" in code and docs.
+22. **Device id, `device` and `origin`.** One thing (which device made an action) has three names: `device` on `POST /api/sync` (`server/app.ts`), `origin` on stored actions (the SQLite column, `/api/sync` answers and the journal), and "device id" here. Recommend: `device` everywhere, which needs a SQLite column rename, a sync answer change and a journal that reads both names for stored actions. Keeping `origin` as the stored name would be documenting the clash, which is what this section is trying to stop.
+23. **`edited_at` is the only snake_case row field.** Every other row field is camelCase (`startAt`, `endAt`, `startN`, `madeAt`) and the reducer's helper is `editedAt` (`web/rows.js`; read in `web/times.js` and `web/app.js`). It is a field on `/api/state` rows. Recommend: `editedAt`. The legacy SQLite `edited_at` column is old data and stays.
+24. **Details "panel" vs "card".** The glossary, the README and most of `web/times.js` and `style.css` say card; `web/app.js`, `web/edit.js`, `web/times.js` comments and `style.css` say panel. Recommend: "card".
+25. **Done today vs `completedToday`; finished vs ended.** `completedToday` (`web/today.js`) builds the Done today list. "Finished" (`web/sync.js`, `web/app.js`, README, the Done today entry above) and "ended" (rows, `web/times.js`, the timeline's Ended) name the same state. Recommend: `doneToday`, and "ended".
+26. **Timeline entries are called "rows".** `timeline` returns `rows` and `row()` (`web/times.js`), and the Timeline entry above says "the rows of the details card", which clashes with **Row** (`web/rows.js`). Recommend: "timeline entries".
