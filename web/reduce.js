@@ -89,7 +89,7 @@ const project = {
     if (!item) return null;
     // An end the person reported before the start (a device clock a little behind) reads as a zero-length stay.
     const intervals = item.raw.map((iv) => {
-      const start = { action: iv.start.id, at: eff(iv.start), ts: iv.start.ts };
+      const start = { action: iv.start.id, n: iv.start.n ?? null, at: eff(iv.start), ts: iv.start.ts };
       const end = iv.end ? { action: iv.end.id, at: Math.max(eff(iv.end), start.at), ts: iv.end.ts, kind: iv.end.kind } : null;
       return { start, end };
     });
@@ -110,7 +110,7 @@ const project = {
     }
     if (!note) return null;
     const { _a, ...rest } = note;
-    return { ...rest, at: eff(_a), action: _a.id };
+    return { ...rest, at: eff(_a), action: _a.id, n: _a.n ?? null };
   },
 
   queue(id, acts) {
@@ -118,7 +118,7 @@ const project = {
     let row = null;
     for (const a of live) {
       if (a.kind === "later") {
-        if (!row) row = { id, text: a.data?.text ?? "", at: eff(a), ts: a.ts, removed: false, started: false };
+        if (!row) row = { id, text: a.data?.text ?? "", at: eff(a), ts: a.ts, n: a.n ?? null, removed: false, started: false };
       } else if (!row) continue;
       else if (a.kind === "dequeue") ((row.removed = true), (row.started = false));
       else if (a.kind === "start") ((row.removed = true), (row.started = true));

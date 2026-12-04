@@ -18,6 +18,18 @@ function editedTs(acts, ids) {
   return t;
 }
 
+/**
+ * Newest first, for the stack, Later and notes: by start time (`ts`), then by `startN`, the `n` of the action that started
+ * the row, so every device agrees. A pending action has no `n` yet (null): it goes after every acked one. Then by id.
+ */
+export function byTop(a, b) {
+  if (a.ts !== b.ts) return b.ts - a.ts;
+  const an = a.startN ?? Infinity;
+  const bn = b.startN ?? Infinity;
+  if (an !== bn) return an < bn ? 1 : -1;
+  return a.id < b.id ? 1 : -1;
+}
+
 /** One row per stay of every item. */
 export const itemRows = (state) => Object.values(state.items).flatMap((it) => itemStays(state, it));
 
@@ -37,8 +49,8 @@ export function itemStays(state, it) {
       ts: iv.start.at,
       at: ended ? iv.end.at : iv.start.at,
       removed: ended,
-      seq: 0,
       startAction: iv.start.action,
+      startN: iv.start.n,
       ...(ended ? { endAction: iv.end.action } : {}),
       ...(it.from && k === 0 ? { from: it.from } : {}),
       ...(edited !== null ? { edited_at: edited } : {}),
@@ -51,14 +63,14 @@ export function itemStays(state, it) {
 
 /** The Later queue's rows. */
 export const queueRows = (state) => Object.values(state.queue).map(queueRow);
-export const queueRow = (q) => ({ id: q.id, text: q.text, ts: q.at, at: q.at, removed: q.removed, started: q.started, seq: 0 });
+export const queueRow = (q) => ({ id: q.id, text: q.text, ts: q.at, at: q.at, removed: q.removed, started: q.started, startN: q.n });
 
 /** The notes' rows. */
 export const noteRows = (state) => Object.values(state.notes).map((n) => noteRow(state, n));
 export function noteRow(state, n) {
   const acts = state.log[n.id] ?? [];
   const edited = editedTs(acts, new Set([n.action]));
-  return { id: n.id, text: n.text, ts: n.at, removed: n.removed, seq: 0, action: n.action, ...(edited !== null ? { edited_at: edited } : {}) };
+  return { id: n.id, text: n.text, ts: n.at, removed: n.removed, action: n.action, startN: n.n, ...(edited !== null ? { edited_at: edited } : {}) };
 }
 
 /**
