@@ -15,6 +15,10 @@ An installable offline-first PWA (a push/pop stack of what you're working on) wi
 - `web/rows.js` turns reducer state into the flat rows the screens and `/api/state` read.
 - `server/store.ts`, `server/actions.ts` and `server/app.ts` are the server. The client syncs with `POST /api/sync`.
 
+## Words
+
+`docs/glossary.md` says what each term means in the code, on the wire and on screen. Use its terms. Add a new term to the glossary in the same change that introduces it.
+
 ## Changes to the app shell
 
 Bump `CACHE` in `web/sw.js` whenever a shell file (the `SHELL` list) changes, in content or in the list. The fetch handler serves the cached copy first and refreshes it in the background, and a new `CACHE` name is what makes the service worker reinstall the shell and delete the old caches on activate. Stacked branches each bump it, so a rebase renumbers it.
