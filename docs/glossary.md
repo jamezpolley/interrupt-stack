@@ -80,7 +80,7 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 **Effective time.** An action's `at` after the latest edit that points at it (`eff` in `prepare`, `web/reduce.js`).
 
-**Kind.** The action's type, a plain string. The full list is `KINDS` in `server/store.ts`: `push`, `push-again`, `pop`, `drop`, `edit`, `void`, `delete`, `undelete` (items), `note` (notes), `later`, `dequeue`, `requeue`, `start` (Later). The reducer ignores a kind it does not know.
+**Kind.** The action's type, a plain string. The full list is `KINDS` in `server/store.ts`: `push`, `push-again`, `pop`, `drop`, `edit`, `void`, `delete`, `undelete` (items), `note` (notes), `later`, `dequeue`, `requeue`, `start` (Later). Each target takes only some kinds (`KINDS_FOR`, `server/store.ts`): items the item kinds, notes `note` with `edit`, `void`, `delete` and `undelete`, Later rows the Later kinds with `edit` and `void`. The server refuses a kind on the wrong target and any `data` key the kind does not allow. The reducer ignores a kind it does not know.
 
 **Target.** The id of what an action acts on. The prefix says what it is: `s-` an item, `q-` a Later row, `n-` a note (`TARGET_RE`, `server/store.ts`; `kindOf`, `web/reduce.js`). Other ids are not targets: `a-` action ids, `auto-` auto-pops, `ev-`/`syn-` converted legacy actions.
 
@@ -90,7 +90,7 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 **Reducer.** `reduce` and `apply` in `web/reduce.js`: turns the log into state (`{log, seen, items, notes, queue}`). The same file runs on the server and in the browser.
 
-**Projection.** What the reducer derives for one target (`project.items`, `project.notes`, `project.queue` in `web/reduce.js`). The spec's word for the derived tables; the server does not store them, it re-reduces on demand (`store.state()`).
+**Projection.** What the reducer derives for one target (`project.items`, `project.notes`, `project.queue` in `web/reduce.js`). An item's projection holds its stays as `raw` (start and end actions), which `project.items` turns into `intervals`. The spec's word for the derived tables; the server does not store them, it re-reduces on demand (`store.state()`).
 
 **Row.** A flat record the screens and `/api/state` read, made from the reducer's state by `web/rows.js`. One item row per stay (`itemRows`), plus `queueRows` and `noteRows`. In rows, `ts` and `at` mean something else; see Inconsistencies.
 
