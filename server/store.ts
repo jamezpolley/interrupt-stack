@@ -35,7 +35,7 @@ export interface Store {
   /** Every action on one target (item, note or Later row), oldest first. */
   history(target: string): Action[];
   /**
-   * The state the reducer (web/reduce.js) derives from the whole log: items with their intervals, notes, the Later queue.
+   * The state the reducer (web/reduce.js) derives from the whole log: items with their stays (`intervals` in the reducer), notes, the Later queue.
    * Reduced once, then advanced with each stored action. Callers must not change it.
    */
   state(): ReturnType<typeof reduce>;
