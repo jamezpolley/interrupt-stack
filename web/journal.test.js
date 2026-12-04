@@ -252,6 +252,44 @@ describe("the journal and the stack over it", () => {
     expect((await a.sync.edit(p.id, { text: "new" })).text).toBe("new");
   });
 
+  test("edit refuses a time in the future, so the pending time is the time the server stores", async () => {
+    let t = 10_000_000;
+    const w = world(() => t);
+    const a = await started(w.mkClient({ now: () => t }));
+    const p = await a.sync.push("x");
+    t += 60_000;
+    expect(await a.sync.edit(p.id, { startAt: t + 60_000 })).toBeNull(); // within the server's skew allowance, still refused here
+    const done = await a.sync.edit(p.id, { startAt: t });
+    expect(done.startAt).toBe(t);
+    await a.sync.syncNow();
+    expect(a.sync.stack()[0].startAt).toBe(t);
+    expect(served(w)[0].first.start.at).toBe(t);
+    await a.sync.remove(p.id);
+    expect(await a.sync.edit(p.id, { endAt: t + 1000 })).toBeNull();
+  });
+
+  test("edit refuses a time that would put a pop before its push, and keeps the rest of the edit", async () => {
+    let t = 10_000_000;
+    const w = world(() => t);
+    const a = await started(w.mkClient({ now: () => t }));
+    const p = await a.sync.push("x");
+    t += 60_000;
+    await a.sync.remove(p.id);
+    t += 60_000;
+    const r = a.sync.allItems()[0];
+    expect(await a.sync.edit(p.id, { startAt: r.endAt + 1000 })).toBeNull();
+    expect(await a.sync.edit(p.id, { endAt: r.startAt - 1000 })).toBeNull();
+    expect(await a.sync.edit(p.id, { endAt: r.startAt - 1000, startAt: r.endAt + 1000 })).toBeNull(); // swapped
+    const renamed = await a.sync.edit(p.id, { text: "y", startAt: r.endAt + 1000 });
+    expect(renamed).toMatchObject({ text: "y", startAt: r.startAt });
+    // both times moved later than the old end: sent end first, so each lands
+    const moved = await a.sync.edit(p.id, { startAt: r.endAt + 10_000, endAt: r.endAt + 20_000 });
+    expect(moved).toMatchObject({ startAt: r.endAt + 10_000, endAt: r.endAt + 20_000 });
+    await a.sync.syncNow();
+    expect(a.sync.journal.refused()).toHaveLength(0);
+    expect(served(w)[0].first).toMatchObject({ start: { at: r.endAt + 10_000 }, end: { at: r.endAt + 20_000 } });
+  });
+
   test("delete hides an item everywhere and undelete brings it back", async () => {
     const w = world();
     const a = await started(w.mkClient());
@@ -276,7 +314,8 @@ describe("the journal and the stack over it", () => {
     const p = await a.sync.push("x");
     t += 1000;
     await a.sync.remove(p.id);
-    await a.sync.edit(p.id, { endAt: t + 3_600_000 }); // an hour ahead: refused
+    const pop = a.sync.allItems()[0].endAction;
+    await a.sync.journal.append([{ kind: "edit", target: p.itemId, ref: pop, data: { at: t + 3_600_000 } }]); // an hour ahead: refused
     await a.sync.push("fine");
     await a.sync.syncNow();
     expect(a.statuses.some((s) => s.state === "error")).toBe(true);
@@ -494,7 +533,8 @@ describe("the journal keeps its state up to date without rebuilding it", () => {
         else if (r < 0.32 && it) await c.sync.drop(it.id);
         else if (r < 0.39 && it) await c.sync.restore(it.id);
         else if (r < 0.45 && it) await c.sync.edit(it.id, { text: `e${step}` });
-        else if (r < 0.5 && it) await c.sync.edit(it.id, { startAt: Date.now() + (rand() < 0.3 ? 3_600_000 : -Math.floor(rand() * 600000)), endAt: Date.now() - Math.floor(rand() * 60000) }); // an hour ahead is refused
+        else if (r < 0.5 && it && rand() < 0.3) await c.sync.journal.append([{ kind: "edit", target: it.itemId, ref: it.startAction, data: { at: Date.now() + 3_600_000 } }]); // sync.edit would not send it; the server refuses it
+        else if (r < 0.5 && it) await c.sync.edit(it.id, { startAt: Date.now() - Math.floor(rand() * 600000), endAt: Date.now() - Math.floor(rand() * 60000) });
         else if (r < 0.54 && it) await c.sync.delete(it.id);
         else if (r < 0.57 && it) await c.sync.undelete(it.id);
         else if (r < 0.61 && it) await c.sync.pushAgain(it.id);
