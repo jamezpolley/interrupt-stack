@@ -30,8 +30,10 @@ function memStorage() {
   const actions = new Map();
   let cursor = 0;
   let epoch = null;
+  let device = null;
   return {
-    load: async () => ({ actions: [...actions.values()].map((a) => ({ ...a })), cursor, epoch }),
+    load: async () => ({ actions: [...actions.values()].map((a) => ({ ...a })), cursor, epoch, device }),
+    setDevice: async (d) => void (device = d),
     putAction: async (a) => void actions.set(a.id, { ...a }),
     deleteAction: async (id) => void actions.delete(id),
     setCursor: async (n) => void (cursor = n),
@@ -82,6 +84,25 @@ describe("the journal and the stack over it", () => {
     await a.sync.syncNow();
     expect(a.sync.status().pending).toBe(0);
     expect(served(w).map((i) => i.text)).toEqual(["first"]);
+  });
+
+  test("each device sends its own id, kept in its storage, and the server records it as origin", async () => {
+    const w = world();
+    const a = await started(w.mkClient());
+    const b = await started(w.mkClient());
+    await a.sync.push("from a");
+    await b.sync.push("from b");
+    await a.sync.syncNow();
+    await b.sync.syncNow();
+    const origins = () => w.server.current.store.actions().map((x) => x.origin);
+    const [da, db] = origins();
+    expect(da).toMatch(/^d-[a-z0-9]+$/);
+    expect(db).toMatch(/^d-[a-z0-9]+$/);
+    expect(da).not.toBe(db);
+    const again = await started(w.mkClient({ storage: a.storage })); // the same device, reopened
+    await again.sync.push("again");
+    await again.sync.syncNow();
+    expect(origins()[2]).toBe(da);
   });
 
   test("two devices converge, and each sees what the other did", async () => {

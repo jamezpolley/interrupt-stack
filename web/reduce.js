@@ -1,5 +1,5 @@
 // The reducer: turns a log of actions into the current state. Pure and shared (the server imports this file, and the
-// client will). An action is { id, n, ts, at, kind, target, ref?, data?, origin? }:
+// client will). An action is { id, n, ts, at, kind, target, ref?, data?, origin? } (origin = the device that sent it):
 //   ts = the server's clock when it was received (never changes), at = the person's time (never changes),
 //   target = the item (s-...), note (n-...) or Later row (q-...) it acts on, ref = an earlier action (edit, void).
 // Apply actions in n order. Applying the same action id twice does nothing.
@@ -58,13 +58,16 @@ function prepare(acts) {
   return { live, eff: (a) => editedAt[a.id] ?? a.at };
 }
 
+// The item a push was made from: `data.from`, or `data.origin` in pushes recorded before it was renamed.
+const lineage = (d) => d?.from ?? d?.origin ?? null;
+
 const project = {
   items(id, acts) {
     const { live, eff } = prepare(acts);
     let item = null;
     for (const a of live) {
       if (a.kind === "push") {
-        if (!item) item = { id, text: a.data?.text ?? "", deleted: false, dropped: false, ...(a.data?.origin ? { origin: a.data.origin } : {}), raw: [{ start: a, end: null }] };
+        if (!item) item = { id, text: a.data?.text ?? "", deleted: false, dropped: false, ...(lineage(a.data) ? { from: lineage(a.data) } : {}), raw: [{ start: a, end: null }] };
       } else if (!item) continue;
       else if (a.kind === "push-again") {
         if (item.raw[item.raw.length - 1].end) {

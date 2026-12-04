@@ -63,13 +63,14 @@ export async function openJournalStorage(dbName = JOURNAL_DB_NAME) {
   const putMeta = (key, value) => request(store("meta", "readwrite").put({ key, value }));
   return {
     async load() {
-      const [actions, cursor, epoch] = await Promise.all([request(store("actions").getAll()), getMeta("cursor", 0), getMeta("epoch", null)]);
-      return { actions, cursor, epoch };
+      const [actions, cursor, epoch, device] = await Promise.all([request(store("actions").getAll()), getMeta("cursor", 0), getMeta("epoch", null), getMeta("device", null)]);
+      return { actions, cursor, epoch, device };
     },
     putAction: (a) => request(store("actions", "readwrite").put(a)),
     deleteAction: (id) => request(store("actions", "readwrite").delete(id)),
     setCursor: (n) => putMeta("cursor", n),
     setEpoch: (e) => putMeta("epoch", e),
+    setDevice: (d) => putMeta("device", d),
     getMeta,
     putMeta,
   };

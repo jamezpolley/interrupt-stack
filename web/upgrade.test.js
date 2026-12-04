@@ -45,7 +45,7 @@ describe("actionsFromRows", () => {
       ["imp-q-a-later", "later", "q-a", 10],
       ["imp-q-a-leave", "start", "q-a", 20],
     ]);
-    expect(acts[0].data).toEqual({ text: "done", origin: "s-z" });
+    expect(acts[0].data).toEqual({ text: "done", from: "s-z" }); // the legacy items.origin column
   });
 });
 
