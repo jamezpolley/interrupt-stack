@@ -32,7 +32,7 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 **Delete / undelete.** Hide an item or note everywhere, as if it never existed, and bring it back. `delete` and `undelete` actions. A deleted item has `deleted: true`; a deleted note has `removed: true` (see Inconsistencies).
 
-**Edit.** A correction. An `edit` action with no `ref` and `data.text` changes the text; one with a `ref` and `data.at` changes the time of the action it names. The original action is never changed; the latest edit wins (`prepare` in `web/reduce.js`). A time edit is refused when it is in the future or would end a stay before it started (`popBeforePush`), by the client and the server alike. On screen, **Edit** in the details card (`web/edit.js`).
+**Edit.** A correction. An `edit` action with no `ref` and `data.text` changes the text; one with a `ref` and `data.at` changes the time of the action it names. The original action is never changed; the latest edit wins (`prepare` in `web/reduce.js`). A time edit is refused when it is in the future or would end a stay before it started (`popBeforePush`), by the client and the server alike; the server allows a time up to 5 minutes ahead of its clock (`SKEW_MS`, `server/store.ts`) for clock skew and stores it as its own now. On screen, **Edit** in the details card (`web/edit.js`).
 
 **Edited.** A row has `edited_at` (the `at` of its latest edit, so it does not change when the edit is acknowledged) when its text or one of its stay's times was corrected (`editedAt`, `web/rows.js`). Shown as a small "edited" mark.
 
