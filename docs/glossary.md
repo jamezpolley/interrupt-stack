@@ -62,7 +62,7 @@ Hide an item or note everywhere, as if it never existed, and bring it back. `del
 
 ### Edit
 
-A correction. An `edit` action with no `ref` and `data.text` changes the text; one with a `ref` and `data.at` changes the time of the action it names. The original action is never changed; the latest edit wins (`prepare` in `web/reduce.js`). A time edit is refused when it is in the future or would end a stay before it started (`popBeforePush`), by the client and the server alike. On screen, **Edit** in the details card (`web/edit.js`).
+A correction. An `edit` action with no `ref` and `data.text` changes the text; one with a `ref` and `data.at` changes the time of the action it names. The original action is never changed; the latest edit wins (`prepare` in `web/reduce.js`). A time edit is refused when it is in the future or would end a stay before it started (`popBeforePush`), by the client and the server alike; the server allows a time up to 5 minutes ahead of its clock (`SKEW_MS`, `server/store.ts`) for clock skew and stores it as its own now. On screen, **Edit** in the details card (`web/edit.js`).
 
 ### Edited
 
