@@ -17,7 +17,7 @@ An installable offline-first PWA (a push/pop stack of what you're working on) wi
 
 ## Words
 
-`docs/glossary.md` says what each term means in the code, on the wire and on screen. Use its terms. Add a new term to the glossary in the same change that introduces it.
+`docs/glossary.md` says what each term means in the code, on the wire and on screen. Use its terms. Rows carry the person's times as `startAt`, `endAt` and `at`, and `ts` is only an action's server receipt time. Add a new term to the glossary in the same change that introduces it.
 
 ## Changes to the app shell
 
