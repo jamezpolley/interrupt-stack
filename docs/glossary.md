@@ -74,7 +74,7 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 **Device id.** A device's own id (`d-...`), made once and kept in the journal's `meta` store (`web/journal.js`, `web/idb.js`). Sent as `device` with each sync; the server stores it as each new action's `origin`.
 
-**Epoch.** A random id for the server's database (`meta.epoch`). If it changes, or the cursor goes backwards, the device treats the database as replaced and re-sends its whole journal (`web/journal.js`, `pass`).
+**Epoch.** A random id for the server's database (`meta.epoch`). If it changes, or the cursor goes backwards, the device treats the database as replaced and re-sends its whole journal (`web/journal.js`, `pass`). A sync that carries an epoch other than the server's is answered from cursor 0 (`postSync`, `server/app.ts`).
 
 **`ts` (on an action).** The server's clock when it received the action. Never sent by a client, never changed. Only on actions: a pending action in the browser has none until the server sends it back (it has `madeAt`, the device's clock, used only to keep pending actions in order across a reload; `web/journal.js`).
 
@@ -122,7 +122,7 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 **Row view.** A cached list of rows over one table of the journal's state (`items`, `notes` or `queue`), derived again only for projection objects that are new since the last look (`rowView`, `web/rows.js`).
 
-**Sync.** One `POST /api/sync` with `{epoch, cursor, device, actions}`; the answer is `{epoch, cursor, actions, more, rejected}` (`pass` in `web/journal.js`, `postSync` in `server/app.ts`). Also the one server-sent event (`event: sync`, data = the latest `n`) that tells devices to run one.
+**Sync.** One `POST /api/sync` with `{epoch, cursor, device, actions}`; the answer is `{epoch, cursor, actions, more, rejected}` (`pass` in `web/journal.js`, `postSync` in `server/app.ts`). Also the one server-sent event (`event: sync`, data = the latest `n`) that tells devices to run one; a device whose cursor already equals that `n`, with nothing pending, skips it (`journal.syncIfBehind`).
 
 **Rejected / refused.** Actions the server would not store, reported by id in `rejected`. The device drops them and shows "Sync problem" (`refused` in `web/journal.js`).
 
