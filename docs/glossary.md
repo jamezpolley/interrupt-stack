@@ -120,7 +120,7 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 **Row view.** A cached list of rows over one table of the journal's state (`items`, `notes` or `queue`), derived again only for projection objects that are new since the last look (`rowView`, `web/rows.js`).
 
-**Sync.** One `POST /api/sync` with `{epoch, cursor, actions}`; the answer is `{epoch, cursor, actions, more, rejected}` (`pass` in `web/journal.js`, `postSync` in `server/app.ts`). Also the one server-sent event (`event: sync`, data = the latest `n`) that tells devices to run one.
+**Sync.** One `POST /api/sync` with `{epoch, cursor, device, actions}`; the answer is `{epoch, cursor, actions, more, rejected}` (`pass` in `web/journal.js`, `postSync` in `server/app.ts`). Also the one server-sent event (`event: sync`, data = the latest `n`) that tells devices to run one.
 
 **Rejected / refused.** Actions the server would not store, reported by id in `rejected`. The device drops them and shows "Sync problem" (`refused` in `web/journal.js`).
 
