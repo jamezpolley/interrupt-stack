@@ -6,3 +6,4 @@ data/
 .docker/
 web/icons/*.png
 _site/
+reports/
