@@ -178,7 +178,7 @@ What the reducer derives for one target (`project.items`, `project.notes`, `proj
 
 ### Row
 
-A flat record the screens and `/api/state` read, made from the reducer's state by `web/rows.js`. One item row per stay (`itemRows`), plus `queueRows` and `noteRows`. In rows, `ts` and `at` mean something else; see Inconsistencies.
+A flat record the screens and `/api/state` read, made from the reducer's state by `web/rows.js`. One item row per stay (`itemRows`, made by `itemStays` for one item), plus `queueRows` (`queueRow`) and `noteRows` (`noteRow`). In rows, `ts` and `at` mean something else; see Inconsistencies.
 
 ### Row id
 
@@ -209,6 +209,22 @@ An action the server has sent back with its `n` and `ts`. Saved with `sent: true
 ### Append
 
 Record new actions locally (`journal.append`): stamp them, add them to pending, redraw, then sync.
+
+### Refresh
+
+After an acknowledgement or a refusal, bring the journal's state up to date for only the targets it touches: a target whose actions only grew at the end has them applied, any other is rebuilt from its own actions with `retarget` (`refresh`, `web/journal.js`). A server replacement drops the state instead (`invalidate`) and it is rebuilt on the next ask.
+
+### Retarget
+
+Replace one target's actions in a reduced state and project that target again, giving what `reduce` would give for it (`retarget`, `web/reduce.js`).
+
+### Revision
+
+A number the journal bumps on every change to its state (`journal.revision()`), so views know when to look again.
+
+### Row view
+
+A cached list of rows over one table of the journal's state (`items`, `notes` or `queue`), derived again only for projection objects that are new since the last look (`rowView`, `web/rows.js`).
 
 ### Sync
 
