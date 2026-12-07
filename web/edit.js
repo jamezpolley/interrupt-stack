@@ -115,6 +115,10 @@ export const canShiftLater = (ms, now) => dateText(ms) < dateText(now);
 /** A note's time after a day button, or null when the clock is bad or the step would pass today. `dayMs` is the day shown now. */
 export const noteDayShift = (original, clock, dayMs, step, now) => (step > 0 && !canShiftLater(dayMs, now) ? null : shiftRowTime(original, clock, dayMs, step));
 
+/** The time typed into a row's clock box, by the field the row edits: an end time (`endAt`) may roll back to the start's day, any other uses the day shown. */
+export const parseRowTime = (field, original, clock, dayMs, startMs, now) =>
+  field === "endAt" ? parseEndEdited(original, clock, dayMs, startMs, now) : parseEdited(original, clock, dateText(dayMs));
+
 /**
  * An end time typed into the clock box, on the day shown. If that lands in the future, the end falls on the day the
  * stay started instead (typing 17:00 for a stay begun Wednesday at 14:08, while today is Thursday morning).

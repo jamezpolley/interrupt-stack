@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { applyDraft, changesFrom, parseEdited, shiftDate, shiftRowTime, canShiftLater, noteDayShift, rowTargets, parseEndEdited, isOwnRow, sideEffects, validateDraft, clockText, dateText } from "./edit.js";
+import { applyDraft, changesFrom, parseEdited, shiftDate, shiftRowTime, canShiftLater, noteDayShift, rowTargets, parseEndEdited, parseRowTime, isOwnRow, sideEffects, validateDraft, clockText, dateText } from "./edit.js";
 
 const m = (h, min = 0) => new Date(2026, 10, 19, h, min).getTime();
 const item = (id, startAt, endAt, removed = true, text = id) => ({ id, text, startAt, endAt, removed });
@@ -227,5 +227,22 @@ describe("parseEndEdited", () => {
   });
   test("a bad clock is null", () => {
     expect(parseEndEdited(day(3, 9, 0), "x", day(3, 9, 0), start, now)).toBeNull();
+  });
+});
+
+describe("parseRowTime", () => {
+  const day = (d, h, min) => new Date(2026, 11, d, h, min).getTime();
+  const start = day(2, 14, 8);
+  const now = day(3, 10, 0);
+  const orig = day(3, 9, 0);
+  test("an end time (endAt) that would be in the future rolls back to the day the stay started", () => {
+    expect(parseRowTime("endAt", orig, "17:00", orig, start, now)).toBe(day(2, 17, 0));
+  });
+  test("a start time (startAt) stays on the day shown", () => {
+    expect(parseRowTime("startAt", orig, "17:00", orig, start, now)).toBe(day(3, 17, 0));
+  });
+  test("a bad clock is null for both", () => {
+    expect(parseRowTime("endAt", orig, "x", orig, start, now)).toBeNull();
+    expect(parseRowTime("startAt", orig, "x", orig, start, now)).toBeNull();
   });
 });
