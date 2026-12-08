@@ -105,13 +105,18 @@ export function openStore(path: string, opts: { now?: () => number } = {}): Stor
   const rec = makeRecorder(db);
 
   // ---- the actions wire ----
+  // Every kind of action. The lists below pick from it, and a name that is not in it stops the store opening.
+  const KINDS = new Set(["push", "push-again", "pop", "drop", "edit", "void", "delete", "undelete", "note", "later", "dequeue", "requeue", "start"]);
+  const kinds = (...names: string[]) => {
+    for (const k of names) if (!KINDS.has(k)) throw new Error(`not in KINDS: ${k}`);
+    return new Set(names);
+  };
   // The kinds each target takes, by prefix: s- items, n- notes, q- Later rows.
   const KINDS_FOR: Record<string, Set<string>> = {
-    s: new Set(["push", "push-again", "pop", "drop", "edit", "void", "delete", "undelete"]),
-    n: new Set(["note", "edit", "void", "delete", "undelete"]),
-    q: new Set(["later", "dequeue", "requeue", "start", "edit", "void"]),
+    s: kinds("push", "push-again", "pop", "drop", "edit", "void", "delete", "undelete"),
+    n: kinds("note", "edit", "void", "delete", "undelete"),
+    q: kinds("later", "dequeue", "requeue", "start", "edit", "void"),
   };
-  const KINDS = new Set(Object.values(KINDS_FOR).flatMap((k) => [...k]));
   // The `data` keys each kind may carry. `synth` marks an action made by the conversion of old data; a device resends
   // those when the server's database was replaced.
   const isStr = (v: unknown) => typeof v === "string";
@@ -122,6 +127,7 @@ export function openStore(path: string, opts: { now?: () => number } = {}): Stor
     note: { text: isStr, synth: isBool },
     edit: { text: isStr, at: () => true, synth: isBool }, // `at` is checked below
   };
+  kinds(...Object.keys(DATA)); // the same check for its keys
   const NO_DATA = { synth: isBool };
   const ACTION_ID_RE = /^[A-Za-z0-9_-]{4,64}$/;
   const TARGET_RE = /^[sqn]-[a-z0-9]{4,40}$/;
