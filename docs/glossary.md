@@ -38,7 +38,7 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 **Done today.** The list of stays that ended since local midnight, and the notes of the day, newest first (`completedToday` in `web/today.js` for stays; notes are added in `web/app.js`). One entry per stay.
 
-**Details card.** The dialog that opens from a Done today row or the **Details** button on a stack item (`openDetails`, `renderDetails` in `web/app.js`; DOM ids `details-*`). Shows the item's timeline, all its stays, and the Edit, Push again and Delete buttons.
+**Details card.** The dialog that opens from a Done today row or the **Details** button on a stack item (`openDetails`, `renderDetails` in `web/app.js`; DOM ids `details-*`). Shows the item's timeline, all its stays, and the Edit, Push again and Delete buttons. The timeline of an item still on the stack has only a Pushed row.
 
 **Timeline.** The rows of the details card: Pushed, Paused, Back on top, Popped / Ended / Dropped, each with running totals (`timeline`, `detailsTimeline` in `web/times.js`).
 
