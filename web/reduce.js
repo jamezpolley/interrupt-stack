@@ -51,11 +51,18 @@ const project = {
         if (!item) item = { id, text: a.data?.text ?? "", deleted: false, dropped: false, ...(a.data?.origin ? { origin: a.data.origin } : {}), raw: [{ start: a, end: null }] };
       } else if (!item) continue;
       else if (a.kind === "push-again") {
-        if (item.raw[item.raw.length - 1].end) item.raw.push({ start: a, end: null });
+        if (item.raw[item.raw.length - 1].end) {
+          item.raw.push({ start: a, end: null });
+          // a drop belongs to the stay it was made in
+          item.dropped = false;
+          delete item.dropAction;
+        }
       } else if (a.kind === "pop") {
         const iv = item.raw[item.raw.length - 1];
         if (!iv.end) iv.end = a;
-      } else if (a.kind === "drop") ((item.dropped = true), (item.dropAction = a.id));
+      } else if (a.kind === "drop") {
+        if (!item.raw[item.raw.length - 1].end) ((item.dropped = true), (item.dropAction = a.id));
+      }
       else if (a.kind === "edit" && !a.ref && typeof a.data?.text === "string") item.text = a.data.text;
       else if (a.kind === "delete") item.deleted = true;
       else if (a.kind === "undelete") item.deleted = false;
