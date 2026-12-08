@@ -39,7 +39,7 @@ describe("validateDraft", () => {
   });
   test("a draft that gives an item still on the stack an end time is refused", () => {
     const live = item("L", m(9, 15), m(9, 15), false);
-    expect(validateDraft([...all, live], { times: { "L:at": m(9, 16) } }, NOW).join()).toMatch(/has not ended/);
+    expect(validateDraft([...all, live], { times: { "L:at": m(9, 16) } }, NOW).join()).toMatch(/is still on the stack/);
   });
   test("empty and over-long text", () => {
     expect(validateDraft(all, { texts: { A: "  " } }, NOW).join()).toMatch(/empty/);
