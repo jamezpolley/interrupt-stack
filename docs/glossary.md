@@ -4,119 +4,227 @@ What the words in this project mean: in the code, on the wire (`POST /api/sync`,
 
 ## The stack and what you do with it
 
-**Item.** One task on the stack, identified by an `s-` id. It keeps its id and text across every stay. The reducer's `state.items` (`web/reduce.js`) holds one entry per item. (The Later metric's help text also calls queue rows "items"; see Inconsistencies.)
+### Item
 
-**Stack.** The items that are on the stack now (live, not deleted), newest push on top. `currentStack()` in `web/sync.js`; `stack` in `/api/state`.
+One task on the stack, identified by an `s-` id. It keeps its id and text across every stay. The reducer's `state.items` (`web/reduce.js`) holds one entry per item. (The Later metric's help text also calls queue rows "items"; see Inconsistencies.)
 
-**Top.** The first item of the stack, shown as the **Working on** card (`web/app.js`). Only the top item can be popped.
+### Stack
 
-**Stay.** One continuous stretch of an item on the stack: from a `push` or `push-again` to the `pop` that ends it (or to now, if it has not ended). An item has one or more stays. The reducer calls a stay an **interval** (`intervals` in `web/reduce.js`); everything from rows onwards calls it a stay (`web/rows.js`, the details card's "All stays"). See Inconsistencies.
+The items that are on the stack now (live, not deleted), newest push on top. `currentStack()` in `web/sync.js`; `stack` in `/api/state`.
 
-**Push.** Put a new item on top of the stack. A `push` action with `data.text` on a new `s-` id (`sync.push`, `web/sync.js`). The default of the **Push / Swap** control; Enter pushes.
+### Top
 
-**Push again.** Put a finished item back on the stack as a new stay of the same item; its earlier stays are kept. A `push-again` action (`sync.pushAgain`). Offered in the details card of a finished entry only.
+The first item of the stack, shown as the **Working on** card (`web/app.js`). Only the top item can be popped.
 
-**Pop.** End the top item's current stay. A `pop` action (`sync.remove`, the **Pop** button on the Working-on card). Pop is the only way an item leaves the stack.
+### Stay
 
-**Swap.** Pop the top item and push what was typed, as one change (one `append` of a `pop` and a `push` with the same `at`). `sync.swap`. Does nothing with empty text.
+One continuous stretch of an item on the stack: from a `push` or `push-again` to the `pop` that ends it (or to now, if it has not ended). An item has one or more stays. The reducer calls a stay an **interval** (`intervals` in `web/reduce.js`); everything from rows onwards calls it a stay (`web/rows.js`, the details card's "All stays"). See Inconsistencies.
 
-**Drop (stack).** Mark a buried item as not needed. A `drop` action flags it (`dropped`, `dropAction` in the reducer); it stays where it is and is popped automatically when it reaches the top. Dropping the top item is just a pop. `sync.drop`; the **Drop** button on each row under the top. "Drop" has two other meanings; see Inconsistencies.
+### Push
 
-**Auto-pop.** The pop recorded for a dropped item when it reaches the top, with the id `auto-<drop action id>` so two devices that notice it make one action. `settleDropped` in `web/sync.js`.
+Put a new item on top of the stack. A `push` action with `data.text` on a new `s-` id (`sync.push`, `web/sync.js`). The default of the **Push / Swap** control; Enter pushes.
 
-**Undo.** Cancel the last thing done, from the 15 second toast (`offerUndo`, `web/app.js`). For a pop or drop it is a `void` of that action (`sync.restore`); for a delete, an `undelete`; for a Later Drop, a `requeue`. Start has no undo.
+### Push again
 
-**Restore.** The code's name for undo of a pop, a drop or a Later drop (`restore()` in `web/sync.js`, `web/queue.js`, `web/notes.js`), and a legacy event op that the conversion turns into a `void`. The data-model spec retires the word; see Inconsistencies.
+Put a finished item back on the stack as a new stay of the same item; its earlier stays are kept. A `push-again` action (`sync.pushAgain`). Offered in the details card of a finished entry only.
 
-**Void.** An action whose `ref` names an earlier action to cancel. The reducer ignores both the voided action and the void (`prepare` in `web/reduce.js`); both stay in the log.
+### Pop
 
-**Delete / undelete.** Hide an item or note everywhere, as if it never existed, and bring it back. `delete` and `undelete` actions. A deleted item has `deleted: true`; a deleted note has `removed: true` (see Inconsistencies).
+End the top item's current stay. A `pop` action (`sync.remove`, the **Pop** button on the Working-on card). Pop is the only way an item leaves the stack.
 
-**Edit.** A correction. An `edit` action with no `ref` and `data.text` changes the text; one with a `ref` and `data.at` changes the time of the action it names. The original action is never changed; the latest edit wins (`prepare` in `web/reduce.js`). On screen, **Edit** in the details card (`web/edit.js`).
+### Swap
 
-**Edited.** A row has `edited_at` (the `ts` of its latest edit) when its text or one of its stay's times was corrected (`editedTs`, `web/rows.js`). Shown as a small "edited" mark.
+Pop the top item and push what was typed, as one change (one `append` of a `pop` and a `push` with the same `at`). `sync.swap`. Does nothing with empty text.
 
-**Done today.** The list of stays that ended since local midnight, and the notes of the day, newest first (`completedToday` in `web/today.js` for stays; notes are added in `web/app.js`). One entry per stay.
+### Drop (stack)
 
-**Details card.** The dialog that opens from a Done today row or the **Details** button on a stack item (`openDetails`, `renderDetails` in `web/app.js`; DOM ids `details-*`). Shows the item's timeline, all its stays, and the Edit, Push again and Delete buttons. The timeline of an item still on the stack has only a Pushed row.
+Mark a buried item as not needed. A `drop` action flags it (`dropped`, `dropAction` in the reducer); it stays where it is and is popped automatically when it reaches the top. Dropping the top item is just a pop. `sync.drop`; the **Drop** button on each row under the top. "Drop" has two other meanings; see Inconsistencies.
 
-**Timeline.** The rows of the details card: Pushed, Paused, Back on top, Popped / Ended / Dropped, each with running totals (`timeline`, `detailsTimeline` in `web/times.js`).
+### Auto-pop
 
-**On top / Wall.** The two totals in a timeline. **On top** is how long the item was the top of the stack (`timeOnTop`, `onTop`); **Wall** is plain elapsed time since its push (`wall`, column "Wall"). Both in `web/times.js`.
+The pop recorded for a dropped item when it reaches the top, with the id `auto-<drop action id>` so two devices that notice it make one action. `settleDropped` in `web/sync.js`.
 
-**Live item.** An item whose last stay has not ended: `item.live` in the reducer (`web/reduce.js`), counted by the `interrupt_stack_items{state="live"}` metric (deleted items excluded). "Live" is also used for two other things; see Inconsistencies.
+### Undo
+
+Cancel the last thing done, from the 15 second toast (`offerUndo`, `web/app.js`). For a pop or drop it is a `void` of that action (`sync.restore`); for a delete, an `undelete`; for a Later Drop, a `requeue`. Start has no undo.
+
+### Restore
+
+The code's name for undo of a pop, a drop or a Later drop (`restore()` in `web/sync.js`, `web/queue.js`, `web/notes.js`), and a legacy event op that the conversion turns into a `void`. The data-model spec retires the word; see Inconsistencies.
+
+### Void
+
+An action whose `ref` names an earlier action to cancel. The reducer ignores both the voided action and the void (`prepare` in `web/reduce.js`); both stay in the log.
+
+### Delete / undelete
+
+Hide an item or note everywhere, as if it never existed, and bring it back. `delete` and `undelete` actions. A deleted item has `deleted: true`; a deleted note has `removed: true` (see Inconsistencies).
+
+### Edit
+
+A correction. An `edit` action with no `ref` and `data.text` changes the text; one with a `ref` and `data.at` changes the time of the action it names. The original action is never changed; the latest edit wins (`prepare` in `web/reduce.js`). On screen, **Edit** in the details card (`web/edit.js`).
+
+### Edited
+
+A row has `edited_at` (the `ts` of its latest edit) when its text or one of its stay's times was corrected (`editedTs`, `web/rows.js`). Shown as a small "edited" mark.
+
+### Done today
+
+The list of stays that ended since local midnight, and the notes of the day, newest first (`completedToday` in `web/today.js` for stays; notes are added in `web/app.js`). One entry per stay.
+
+### Details card
+
+The dialog that opens from a Done today row or the **Details** button on a stack item (`openDetails`, `renderDetails` in `web/app.js`; DOM ids `details-*`). Shows the item's timeline, all its stays, and the Edit, Push again and Delete buttons. The timeline of an item still on the stack has only a Pushed row.
+
+### Timeline
+
+The rows of the details card: Pushed, Paused, Back on top, Popped / Ended / Dropped, each with running totals (`timeline`, `detailsTimeline` in `web/times.js`).
+
+### On top / Wall
+
+The two totals in a timeline. **On top** is how long the item was the top of the stack (`timeOnTop`, `onTop`); **Wall** is plain elapsed time since its push (`wall`, column "Wall"). Both in `web/times.js`.
+
+### Live item
+
+An item whose last stay has not ended: `item.live` in the reducer (`web/reduce.js`), counted by the `interrupt_stack_items{state="live"}` metric (deleted items excluded). "Live" is also used for two other things; see Inconsistencies.
 
 ## Later and notes
 
-**Later (the queue).** A pile of things to do later, in no order, separate from the stack. Shown as **Later** (`QUEUE_LABEL`, `web/queue.js`); called the queue in code (`state.queue`, `createQueue`, the `interrupt_stack_queue_items` metric) and `later` in `/api/state`. Its rows have `q-` ids.
+### Later (the queue)
 
-**Later row.** One entry in Later. `removed` is true once it was dropped or started; `started` says which.
+A pile of things to do later, in no order, separate from the stack. Shown as **Later** (`QUEUE_LABEL`, `web/queue.js`); called the queue in code (`state.queue`, `createQueue`, the `interrupt_stack_queue_items` metric) and `later` in `/api/state`. Its rows have `q-` ids.
 
-**Add (Later).** A `later` action with `data.text` on a new `q-` id (`queue.add`).
+### Later row
 
-**Drop (Later).** Remove a row from Later. A `dequeue` action (`queue.drop`); undone by `requeue`.
+One entry in Later. `removed` is true once it was dropped or started; `started` says which.
 
-**Start.** Move a Later row onto the stack: push under the derived id `s-<x>` (from `q-<x>`, `stackIdFor`), then a `start` action on the row (`queue.promote`). Each step is safe to repeat, and `reconcile` finishes a start that was interrupted.
+### Add (Later)
 
-**Note.** A short text with a time that goes straight into Done today and never touches the stack. A `note` action with `data.text` on an `n-` id (`web/notes.js`). Corrected by `edit`, removed by `delete`.
+A `later` action with `data.text` on a new `q-` id (`queue.add`).
+
+### Drop (Later)
+
+Remove a row from Later. A `dequeue` action (`queue.drop`); undone by `requeue`.
+
+### Start
+
+Move a Later row onto the stack: push under the derived id `s-<x>` (from `q-<x>`, `stackIdFor`), then a `start` action on the row (`queue.promote`). Each step is safe to repeat, and `reconcile` finishes a start that was interrupted.
+
+### Note
+
+A short text with a time that goes straight into Done today and never touches the stack. A `note` action with `data.text` on an `n-` id (`web/notes.js`). Corrected by `edit`, removed by `delete`.
 
 ## The log
 
-**Action.** One thing the person did, recorded once and never changed: `{n, id, ts, at, kind, target, ref?, data?, origin?}`. Stored in the `actions` table (`server/actions.ts`), and in the browser journal.
+### Action
 
-**Action log (the log).** The append-only `actions` table, the only source of truth. Everything shown is derived from it. Columns in `server/actions.ts`, `CREATE_ACTIONS`.
+One thing the person did, recorded once and never changed: `{n, id, ts, at, kind, target, ref?, data?, origin?}`. Stored in the `actions` table (`server/actions.ts`), and in the browser journal.
 
-**`id` (action id).** Made by the device (`a-…`, `auto-a-…` for an auto-pop; `ev-…` and `syn-…` for converted legacy data, `imp-…` for the old rows a device imports into its journal, `web/upgrade.js`). A resend of an id the server already has is ignored.
+### Action log (the log)
 
-**`n`.** The action's place in the log: the server's order of receipt, `INTEGER PRIMARY KEY AUTOINCREMENT`. State is always built in `n` order. Also the sync cursor. Exposed as the metric `interrupt_stack_seq`.
+The append-only `actions` table, the only source of truth. Everything shown is derived from it. Columns in `server/actions.ts`, `CREATE_ACTIONS`.
 
-**Cursor.** The highest `n` a device has received. Sent with each sync; the server answers with every action above it (`syncActions`, `server/store.ts`; called `since` inside the server).
+### `id` (action id)
 
-**Epoch.** A random id for the server's database (`meta.epoch`). If it changes, or the cursor goes backwards, the device treats the database as replaced and re-sends its whole journal (`web/journal.js`, `pass`).
+Made by the device (`a-…`, `auto-a-…` for an auto-pop; `ev-…` and `syn-…` for converted legacy data, `imp-…` for the old rows a device imports into its journal, `web/upgrade.js`). A resend of an id the server already has is ignored.
 
-**`ts` (on an action).** The server's clock when it received the action. Never sent by a client, never changed. Pending actions in the browser carry the device's clock here until acknowledged (see Inconsistencies).
+### `n`
 
-**`at` (on an action).** When the person says it happened. Never later than `ts` (clamped by `put`, `server/actions.ts`), never changed. An edit's `data.at` is a corrected `at` for the action its `ref` names.
+The action's place in the log: the server's order of receipt, `INTEGER PRIMARY KEY AUTOINCREMENT`. State is always built in `n` order. Also the sync cursor. Exposed as the metric `interrupt_stack_seq`.
 
-**Effective time.** An action's `at` after the latest edit that points at it (`eff` in `prepare`, `web/reduce.js`).
+### Cursor
 
-**Kind.** The action's type, a plain string. The full list is `KINDS` in `server/store.ts`: `push`, `push-again`, `pop`, `drop`, `edit`, `void`, `delete`, `undelete` (items), `note` (notes), `later`, `dequeue`, `requeue`, `start` (Later). Each target takes only some kinds (`KINDS_FOR`, `server/store.ts`): items the item kinds, notes `note` with `edit`, `void`, `delete` and `undelete`, Later rows the Later kinds with `edit` and `void`. The server refuses a kind on the wrong target and any `data` key the kind does not allow. The reducer ignores a kind it does not know.
+The highest `n` a device has received. Sent with each sync; the server answers with every action above it (`syncActions`, `server/store.ts`; called `since` inside the server).
 
-**Target.** The id of what an action acts on. The prefix says what it is: `s-` an item, `q-` a Later row, `n-` a note (`TARGET_RE`, `server/store.ts`; `kindOf`, `web/reduce.js`). Other ids are not targets: `a-` action ids, `auto-` auto-pops, `ev-`/`syn-` converted legacy actions, `imp-` imported old browser rows.
+### Epoch
 
-**`ref`.** On an `edit` (time) or a `void`: the id of the earlier action it corrects or cancels.
+A random id for the server's database (`meta.epoch`). If it changes, or the cursor goes backwards, the device treats the database as replaced and re-sends its whole journal (`web/journal.js`, `pass`).
 
-**`data`.** The action's JSON payload: `text` (push, later, note, text edit), `at` (time edit), `origin` (push made from another item), `synth` (converted guess).
+### `ts` (on an action)
 
-**Reducer.** `reduce` and `apply` in `web/reduce.js`: turns the log into state (`{log, seen, items, notes, queue}`). The same file runs on the server and in the browser.
+The server's clock when it received the action. Never sent by a client, never changed. Pending actions in the browser carry the device's clock here until acknowledged (see Inconsistencies).
 
-**Projection.** What the reducer derives for one target (`project.items`, `project.notes`, `project.queue` in `web/reduce.js`). An item's projection holds its stays as `raw` (start and end actions), which `project.items` turns into `intervals`. The spec's word for the derived tables; the server does not store them, it re-reduces on demand (`store.state()`).
+### `at` (on an action)
 
-**Row.** A flat record the screens and `/api/state` read, made from the reducer's state by `web/rows.js`. One item row per stay (`itemRows`), plus `queueRows` and `noteRows`. In rows, `ts` and `at` mean something else; see Inconsistencies.
+When the person says it happened. Never later than `ts` (clamped by `put`, `server/actions.ts`), never changed. An edit's `data.at` is a corrected `at` for the action its `ref` names.
 
-**Row id.** `<itemId>` for the first stay, `<itemId>~<k>` for later ones (`rowId`, `parseRowId`, `web/rows.js`). `itemId` is the target; `k` is the stay's index.
+### Effective time
 
-**`startAction` / `endAction`.** On an item row, the ids of the actions that start and end that stay: what a time edit's `ref` points at.
+An action's `at` after the latest edit that points at it (`eff` in `prepare`, `web/reduce.js`).
 
-**`synth`.** `data.synth: true` marks an action made up by the conversion for rows older than the event log (`convertLegacy`, `server/actions.ts`); its `ts` is a guess.
+### Kind
+
+The action's type, a plain string. The full list is `KINDS` in `server/store.ts`: `push`, `push-again`, `pop`, `drop`, `edit`, `void`, `delete`, `undelete` (items), `note` (notes), `later`, `dequeue`, `requeue`, `start` (Later). Each target takes only some kinds (`KINDS_FOR`, `server/store.ts`): items the item kinds, notes `note` with `edit`, `void`, `delete` and `undelete`, Later rows the Later kinds with `edit` and `void`. The server refuses a kind on the wrong target and any `data` key the kind does not allow. The reducer ignores a kind it does not know.
+
+### Target
+
+The id of what an action acts on. The prefix says what it is: `s-` an item, `q-` a Later row, `n-` a note (`TARGET_RE`, `server/store.ts`; `kindOf`, `web/reduce.js`). Other ids are not targets: `a-` action ids, `auto-` auto-pops, `ev-`/`syn-` converted legacy actions, `imp-` imported old browser rows.
+
+### `ref`
+
+On an `edit` (time) or a `void`: the id of the earlier action it corrects or cancels.
+
+### `data`
+
+The action's JSON payload: `text` (push, later, note, text edit), `at` (time edit), `origin` (push made from another item), `synth` (converted guess).
+
+### Reducer
+
+`reduce` and `apply` in `web/reduce.js`: turns the log into state (`{log, seen, items, notes, queue}`). The same file runs on the server and in the browser.
+
+### Projection
+
+What the reducer derives for one target (`project.items`, `project.notes`, `project.queue` in `web/reduce.js`). An item's projection holds its stays as `raw` (start and end actions), which `project.items` turns into `intervals`. The spec's word for the derived tables; the server does not store them, it re-reduces on demand (`store.state()`).
+
+### Row
+
+A flat record the screens and `/api/state` read, made from the reducer's state by `web/rows.js`. One item row per stay (`itemRows`), plus `queueRows` and `noteRows`. In rows, `ts` and `at` mean something else; see Inconsistencies.
+
+### Row id
+
+`<itemId>` for the first stay, `<itemId>~<k>` for later ones (`rowId`, `parseRowId`, `web/rows.js`). `itemId` is the target; `k` is the stay's index.
+
+### `startAction` / `endAction`
+
+On an item row, the ids of the actions that start and end that stay: what a time edit's `ref` points at.
+
+### `synth`
+
+`data.synth: true` marks an action made up by the conversion for rows older than the event log (`convertLegacy`, `server/actions.ts`); its `ts` is a guess.
 
 ## Sync and the device
 
-**Journal.** The browser's copy of the log: every action this device made or received, in IndexedDB `interrupt-stack-journal`, store `actions` (`web/journal.js`, `web/idb.js`).
+### Journal
 
-**Pending.** An action this device made that the server has not yet sent back. Saved with `sent: false`; the status shows it as "N unsent" (`web/status-text.js`). The state is acked actions in `n` order, then pending ones in the order they were made.
+The browser's copy of the log: every action this device made or received, in IndexedDB `interrupt-stack-journal`, store `actions` (`web/journal.js`, `web/idb.js`).
 
-**Acked (acknowledged).** An action the server has sent back with its `n` and `ts`. Saved with `sent: true`.
+### Pending
 
-**Append.** Record new actions locally (`journal.append`): stamp them, add them to pending, redraw, then sync.
+An action this device made that the server has not yet sent back. Saved with `sent: false`; the status shows it as "N unsent" (`web/status-text.js`). The state is acked actions in `n` order, then pending ones in the order they were made.
 
-**Sync.** One `POST /api/sync` with `{epoch, cursor, actions}`; the answer is `{epoch, cursor, actions, more, rejected}` (`pass` in `web/journal.js`, `postSync` in `server/app.ts`). Also the one server-sent event (`event: sync`, data = the latest `n`) that tells devices to run one.
+### Acked (acknowledged)
 
-**Rejected / refused.** Actions the server would not store, reported by id in `rejected`. The device drops them and shows "Sync problem" (`refused` in `web/journal.js`).
+An action the server has sent back with its `n` and `ts`. Saved with `sent: true`.
 
-**Static version / local.** The app with no server (`LOCAL_ONLY` in `web/config.js`; `local` in the journal). Nothing is sent; every action is settled at once.
+### Append
 
-**Legacy tables.** `items`, `queue`, `notes`, `events` in SQLite: the record from before the log, no longer written, converted once by migration 1 (`server/store.ts`, `server/actions.ts`).
+Record new actions locally (`journal.append`): stamp them, add them to pending, redraw, then sync.
+
+### Sync
+
+One `POST /api/sync` with `{epoch, cursor, actions}`; the answer is `{epoch, cursor, actions, more, rejected}` (`pass` in `web/journal.js`, `postSync` in `server/app.ts`). Also the one server-sent event (`event: sync`, data = the latest `n`) that tells devices to run one.
+
+### Rejected / refused
+
+Actions the server would not store, reported by id in `rejected`. The device drops them and shows "Sync problem" (`refused` in `web/journal.js`).
+
+### Static version / local
+
+The app with no server (`LOCAL_ONLY` in `web/config.js`; `local` in the journal). Nothing is sent; every action is settled at once.
+
+### Legacy tables
+
+`items`, `queue`, `notes`, `events` in SQLite: the record from before the log, no longer written, converted once by migration 1 (`server/store.ts`, `server/actions.ts`).
 
 ## Inconsistencies
 
