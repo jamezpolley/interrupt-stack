@@ -44,7 +44,7 @@ describe("the sync call", () => {
     expect((await res.json()).error).toMatch(/reload/);
   });
 
-  test("a refused action is reported by id and the others still land", async () => {
+  test("a rejected action is reported by id and the others still land", async () => {
     const body = await (await sync([push("s-aaaa", "   "), push("s-bbbb", "fine")])).json();
     expect(Object.keys(body.rejected)).toEqual(["a-s-aaaa"]);
     expect(body.actions.map((a: any) => a.id)).toEqual(["a-s-bbbb"]);
@@ -128,7 +128,7 @@ describe("metrics", () => {
     expect(text).toContain("# TYPE interrupt_stack_http_requests_total counter");
   });
 
-  test("item gauges and the log counter follow writes, and the Later pile has its own gauge", async () => {
+  test("item gauges and the log's highest n follow writes, and the Later pile has its own gauge", async () => {
     await sync([push("s-aaaa", "a"), push("s-bbbb", "b"), push("s-cccc", "c"), pop("s-cccc"), { id: "a-q1", kind: "later", target: "q-aaaa", at: 1, data: { text: "l" } }]);
     const text = await metrics();
     expect(sample(text, 'interrupt_stack_items{state="live"}')).toBe(2);

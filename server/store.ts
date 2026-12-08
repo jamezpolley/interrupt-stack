@@ -7,7 +7,7 @@ export type { Action };
 
 /** What a device sends for one action. `ts` is never sent: the server stamps it. */
 export type ActionInput = { id: string; at: number; kind: string; target: string; ref?: string | null; data?: unknown };
-/** The answer to an actions sync: every action above the cursor (the device's own, now stamped, included) and the ones refused. */
+/** The answer to an actions sync: every action above the cursor (the device's own, now stamped, included) and the ones rejected. */
 export type ActionsSyncResult = { cursor: number; actions: Action[]; more: boolean; rejected: Record<string, { error: string }>; changed: boolean };
 
 export class ValidationError extends Error {
@@ -18,7 +18,7 @@ export class ValidationError extends Error {
 }
 
 export const MAX_TEXT = 200;
-const SKEW_MS = 5 * 60_000; // how far past the server clock an edited time may be before it is refused
+const SKEW_MS = 5 * 60_000; // how far past the server clock an edited time may be before it is rejected
 
 export interface Store {
   /** Identifies this database. A client that sees it change knows the server's data was replaced. */
@@ -28,7 +28,7 @@ export interface Store {
    * has) and returns every action above `cursor`.
    */
   syncActions(cursor: number, input: unknown[]): ActionsSyncResult;
-  /** The highest `n` in the actions log: the cursor of the actions wire. */
+  /** The highest `n` in the action log (a device's cursor catches up to it). */
   actionsCursor(): number;
   /** The append-only log of actions (the source of truth), oldest first. */
   actions(): Action[];
@@ -81,7 +81,7 @@ export function openStore(path: string, opts: { now?: () => number } = {}): Stor
   // Numbered migrations, recorded in PRAGMA user_version. Everything above is the original guarded schema; each step
   // below runs once, in one transaction, and is only ever added to the end of the list.
   const MIGRATIONS: ((d: Database) => void)[] = [
-    // 1: the actions log, with the existing rows and events converted into it
+    // 1: the action log, with the existing rows and events converted into it
     (d) => {
       for (const q of CREATE_ACTIONS) d.run(q);
       convertLegacy(d);

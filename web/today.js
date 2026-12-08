@@ -10,7 +10,7 @@ export function completedToday(items, nowMs) {
 }
 
 /**
- * Done today as one list: the finished items and today's notes together, newest first. An item is dated by when it
+ * Done today as one list: the ended stays and today's notes together, newest first. An item is dated by when it
  * ended, a note by its time. Each entry is `{ kind: "item" | "note", item | note }`.
  */
 export function doneTodayEntries(items, notes, nowMs) {

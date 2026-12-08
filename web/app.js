@@ -25,7 +25,7 @@ let sync;
 let storages = {}; // the app's own databases, for the Debug panel's "Copy data"
 let queue;
 let notes;
-let lastRemoved = null; // { it, kind: "stack" | "queue" }
+let lastRemoved = null; // { it, kind: "stack" | "queue" | "delete" | "note" }
 let undoTimer = null;
 
 function showNote(text) {
@@ -37,7 +37,7 @@ function showNote(text) {
 const STORAGE_NOTE = "This device could not save your changes locally. Keep this page open until they sync.";
 let storageNoteShown = false;
 
-// The stack and Later share one sync channel (core.js), so there is one status for both: every unsent change counted.
+// The stack and Later share one sync channel (the journal), so there is one status for both: every pending change counted.
 const combinedStatus = () => sync.status();
 function updateStatus() {
   renderStatus(combinedStatus());
@@ -52,7 +52,7 @@ function renderStatus({ state, pending, storageFailed, error, neverSynced }) {
     showingNeverSynced = unsynced;
     if (sync) render();
   }
-  // A named failure shows as a button that opens the Debug panel; anything else is plain text. Unsent changes show as a count.
+  // A named failure shows as a button that opens the Debug panel; anything else is plain text. Pending changes show as a count.
   const trouble = state === "offline" || state === "error";
   const failed = trouble && !!error && !!sync?.lastFailure();
   const word = shortStatus({ state, pending, error });
@@ -256,7 +256,7 @@ function makeDoneBody(li, kind) {
 
 function doneRowUpdate(li, { it, row, edited, openable }) {
   li._item = it;
-  const kind = rowKind(it.text, openable); // every finished entry opens its details, even one with no timeline to derive, so it can be corrected
+  const kind = rowKind(it.text, openable); // every ended entry opens its details, even one with no timeline to derive, so it can be corrected
   const isButton = kind !== "plain";
   if (li._kind !== kind) {
     const hadFocus = li.contains(document.activeElement);
@@ -480,7 +480,7 @@ function showPane(id) {
   $(id).scrollIntoView({ behavior: reduce ? "auto" : "smooth", inline: "start", block: "nearest" });
 }
 
-// The details panel for a Done today row or an item on the stack: every push and pop of that item, with running totals
+// The details card for a Done today row or an item on the stack: every push and pop of that item, with running totals
 // (computed by viewing browser).
 // Edit mode (the Edit button) changes the item's title and the times of the rows, with the totals recomputing as you
 // type; Save sends the whole change, Cancel drops it. `ed` is null when not editing.
@@ -686,7 +686,7 @@ async function dropItem(it) {
   offerUndo(it);
 }
 
-// Delete: the entry is hidden everywhere as if it never existed (a stack item, a finished entry or a note). Undo brings it back.
+// Delete: the entry is hidden everywhere as if it never existed (a stack item, an ended entry or a note). Undo brings it back.
 async function deleteItem(it) {
   await sync.delete(it.id);
   offerUndo(it, "delete");
@@ -972,7 +972,7 @@ async function init() {
   $("details-edit").addEventListener("click", startEdit);
   $("details-cancel").addEventListener("click", endEdit);
   $("details-save").addEventListener("click", saveEdit);
-  // Push again: a new stay of the same item (the earlier ones are kept), then the panel closes.
+  // Push again: a new stay of the same item (the earlier ones are kept), then the card closes.
   $("details-again").addEventListener("click", async () => {
     const id = detailsFor_id;
     if (!id) return;
@@ -983,7 +983,7 @@ async function init() {
   $("details-dialog").addEventListener("click", (ev) => {
     if (ev.target === $("details-dialog")) $("details-dialog").close();
   });
-  // The list is rebuilt whenever anything changes, so the row that opened the panel may be a new element by now:
+  // The list is rebuilt whenever anything changes, so the row that opened the card may be a new element by now:
   // put focus back on the row for the same item.
   $("details-dialog").addEventListener("close", () => {
     const id = detailsFor_id;

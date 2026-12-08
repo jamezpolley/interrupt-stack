@@ -6,7 +6,7 @@
 //
 // A local action is stamped at once with this device's clock (`ts` = `at` = now) and is *pending* until the server
 // answers with it again, carrying the server's `ts` and its place in the log (`n`). The state is always the reduction of
-// the acknowledged actions in `n` order followed by the pending ones in the order they were made, so another device's
+// the acked actions in `n` order followed by the pending ones in the order they were made, so another device's
 // action that arrives later but sits earlier in the log slots into its place.
 import { reduce } from "./reduce.js";
 import { BATCH, SYNC_URL, SyncFailure, assertUsable, describeResponse } from "./net.js";
@@ -31,7 +31,7 @@ const newId = () => `a-${Date.now().toString(36)}${Math.random().toString(36).sl
  */
 export function createJournal({ storage, fetch, now = () => Date.now(), online = () => true, onChange = () => {}, onStatus = () => {}, local = false, makeId = newId }) {
   const acked = new Map(); // id -> action with `n`
-  let pending = []; // local actions the server has not acknowledged, in the order they were made
+  let pending = []; // local actions the server has not acked, in the order they were made
   let cursor = 0;
   let epoch = null;
   let state = local ? "local" : "syncing";
@@ -42,7 +42,7 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
   let rerun = false;
   let loaded = null;
   let view = null; // the reduced state, rebuilt when the journal changes
-  const refused = []; // actions the server refused: { id, kind, target, error }, for the Debug panel; they are dropped
+  const refused = []; // actions the server rejected: { id, kind, target, error }, for the Debug panel; they are dropped
 
   const status = () => ({ state, pending: pending.length, ...(!local && epoch === null ? { neverSynced: true } : {}), ...(lastError && state !== "syncing" ? { error: lastError } : {}), ...(storageFailed ? { storageFailed: true } : {}) });
   const setState = (s, error = null) => {
@@ -122,7 +122,7 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
         await safe(() => storage.setEpoch?.(epoch));
       }
 
-      // What the server did with each action: stored (it comes back below, stamped) or refused (dropped, and reported).
+      // What the server did with each action: stored (it comes back below, stamped) or rejected (dropped, and reported).
       const rejected = data.rejected ?? {};
       const refusedNow = [];
       for (const [id, why] of Object.entries(rejected)) {
@@ -187,7 +187,7 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
     },
     /** The state derived from every action this device knows (see reduce.js). */
     state: stateNow,
-    /** Every action, acknowledged ones in log order, then pending ones. */
+    /** Every action, acked ones in log order, then pending ones. */
     actions: ordered,
     has: (id) => acked.has(id) || pending.some((p) => p.id === id),
     /**
@@ -225,7 +225,7 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
     syncNow,
     status,
     lastFailure: () => lastFailure,
-    /** Actions the server refused (and so were dropped), newest last. */
+    /** Actions the server rejected (and so were dropped), newest last. */
     refused: () => [...refused],
     onStatus: () => onStatus(status()),
     local,

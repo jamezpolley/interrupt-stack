@@ -1,5 +1,5 @@
-// The reducer: turns a log of actions into the current state. Pure and shared (the server imports this file, and the
-// client will). An action is { id, n, ts, at, kind, target, ref?, data?, origin? }:
+// The reducer: turns a log of actions into the current state. Pure and shared (the server imports this file, and so
+// does the client). An action is { id, n, ts, at, kind, target, ref?, data?, origin? }:
 //   ts = the server's clock when it was received (never changes), at = the person's time (never changes),
 //   target = the item (s-...), note (n-...) or Later row (q-...) it acts on, ref = an earlier action (edit, void).
 // Apply actions in n order. Applying the same action id twice does nothing.

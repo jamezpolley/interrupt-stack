@@ -8,12 +8,12 @@ const ok = (n) => typeof n === "number" && Number.isFinite(n);
 /**
  * The one derivation behind both the Done today duration and the details timeline.
  *
- * At any moment the item on top is the live item with the greatest push time. For a removed item X, anything pushed
- * while X was live (strictly after X, strictly before X ended) sat above X from its own push until it ended, was
- * removed, or X itself ended, whichever came first. Those spans are merged (overlaps and touching spans count once)
+ * At any moment the item on top is the live item with the greatest push time. For an ended item X, anything pushed
+ * while X was live (strictly after X, strictly before X ended) sat above X from its own push until it ended
+ * (however it ended), or X itself ended, whichever came first. Those spans are merged (overlaps and touching spans count once)
  * into "covers"; X was on top for everything in [ts, at] outside the covers.
- * An item above that is removed but has no end time is assumed to have lasted until X ended.
- * Returns null when there is no real answer (not removed, no end time, junk values, ended before it began).
+ * An item above that has ended but has no end time is assumed to have lasted until X ended.
+ * Returns null when there is no real answer (not ended, no end time, junk values, ended before it began).
  */
 function derive(x, items) {
   if (!x || !x.removed || !ok(x.ts) || !ok(x.at) || x.at < x.ts) return null;
@@ -39,7 +39,7 @@ function derive(x, items) {
 const coveredLength = (covers) => covers.reduce((n, c) => n + (c.end - c.start), 0);
 
 /**
- * How long a removed item was the one being worked on, in milliseconds, or null when there is no real answer.
+ * How long an ended item was the one being worked on, in milliseconds, or null when there is no real answer.
  */
 export function timeOnTop(x, items) {
   const d = derive(x, items);
@@ -47,7 +47,7 @@ export function timeOnTop(x, items) {
 }
 
 /**
- * Every push and pop that mattered to a removed item, as rows with running totals:
+ * Every push and pop that mattered to an ended item, as timeline entries with running totals:
  *   pushed (when it was pushed), paused (something was pushed above it), back (everything above it had ended; names
  *   the item whose end returned it to the top), then popped (it was on top when it ended) or dropped (it ended from
  *   underneath something still on top). `who` is the other item's text, `whoId` its id. onTop and wall are the running
@@ -82,7 +82,7 @@ export function timeline(x, items) {
 
 /**
  * The timeline, or when there is none to derive (it ended before it began because two devices' clocks disagree, or it has
- * no end time at all) just its own rows with no totals: "pushed" and, if it has one, "ended". That is enough to open the
+ * no end time at all) just its own entries with no totals: "pushed" and, if it has one, "ended". That is enough to open the
  * entry and correct its times. Null for something still on the stack or with junk times.
  */
 export function timelineOrBasic(x, items) {
@@ -103,7 +103,7 @@ export function liveTimeline(x) {
   return { start: x.ts, end: null, onTop: null, wall: null, rows: [{ t: x.ts, kind: "pushed", onTop: null, wall: null }], live: true };
 }
 
-/** The timeline for any entry the details card can open: finished (with totals, or basic) or still on the stack. */
+/** The timeline for any entry the details card can open: ended (with totals, or basic) or still on the stack. */
 export function detailsTimeline(x, items) {
   return timelineOrBasic(x, items) ?? liveTimeline(x);
 }
@@ -171,7 +171,7 @@ const WHAT = {
   dropped: (r) => (r.who ? `Dropped: ${displayText(r.who)} still on top` : "Dropped"),
 };
 
-/** The "What happened" text of a timeline row (links shown as their labels). */
+/** The "What happened" text of a timeline entry (links shown as their labels). */
 export const describeRow = (r) => WHAT[r.kind](r);
 
 /**
@@ -187,7 +187,7 @@ export function wasEdited(item, all) {
 }
 
 /**
- * The details panel for a Done today item: the title (its text), a summary line, and the timeline as display strings.
+ * The details card for a Done today item: the title (its text), a summary line, and the timeline as display strings.
  * Null for an item still on the stack or with junk times. The last row's On top is the Done today row's duration,
  * because both come from the same derivation.
  */
