@@ -25,6 +25,22 @@ export function apply(state, action) {
   return state;
 }
 
+/** Replace one target's actions with `actions` (in order) and project it again: what reduce would give for that target. */
+export function retarget(state, target, actions) {
+  for (const a of state.log[target] ?? []) delete state.seen[a.id];
+  delete state.log[target];
+  const table = kindOf(target);
+  for (const a of actions) {
+    if (state.seen[a.id]) continue;
+    state.seen[a.id] = true;
+    (state.log[target] ??= []).push(a);
+  }
+  const row = state.log[target] && project[table](target, state.log[target]);
+  if (row) state[table][target] = row;
+  else delete state[table][target];
+  return state;
+}
+
 /** The state after applying every action, in the order given. */
 export function reduce(actions) {
   const state = emptyState();
