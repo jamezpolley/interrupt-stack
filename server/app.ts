@@ -3,7 +3,7 @@ import type { Store } from "./store";
 import { webVersion } from "./webversion";
 import { reportedBase } from "./gitver";
 import type { UpdateState } from "./updatecheck";
-import { itemRows, noteRows, parseRowId, queueRows } from "../web/rows.js";
+import { byTop, itemRows, noteRows, parseRowId, queueRows } from "../web/rows.js";
 
 const MAX_BODY = 4096;
 // One sync request carries every pending change of a device, so it may be larger than a single-row write.
@@ -164,18 +164,17 @@ export function createApp(
     const cursor = store.actionsCursor();
     const st = store.state() as any;
     const rows = (itemRows(st) as any[]).filter((r) => !r.deleted);
-    const newest = (a: any, b: any) => b.ts - a.ts || (a.id < b.id ? 1 : -1);
     const done = rows.filter((r) => r.removed && r.at >= from && r.at < to).sort((a, b) => b.at - a.at);
     const earliest = done.reduce((m, r) => Math.min(m, r.ts), Number.POSITIVE_INFINITY);
     const shown = new Set(done.map((r) => r.id));
-    const stack = rows.filter((r) => !r.removed).sort(newest);
-    const context = rows.filter((r) => !shown.has(r.id) && r.ts < to && (!r.removed || r.at > earliest)).sort(newest);
-    const notes = (noteRows(st) as any[]).filter((n) => !n.removed && n.ts >= from && n.ts < to).sort(newest);
+    const stack = rows.filter((r) => !r.removed).sort(byTop);
+    const context = rows.filter((r) => !shown.has(r.id) && r.ts < to && (!r.removed || r.at > earliest)).sort(byTop);
+    const notes = (noteRows(st) as any[]).filter((n) => !n.removed && n.ts >= from && n.ts < to).sort(byTop);
     const out: Record<string, unknown> = { epoch: store.epoch, cursor, now: Date.now() };
     if (full) {
       out.stack = stack;
-      out.later = (queueRows(st) as any[]).filter((q) => !q.removed).sort(newest);
-    } else out.pushed = rows.filter((r) => r.ts >= from && r.ts < to).sort(newest);
+      out.later = (queueRows(st) as any[]).filter((q) => !q.removed).sort(byTop);
+    } else out.pushed = rows.filter((r) => r.ts >= from && r.ts < to).sort(byTop);
     return json({ ...out, done, notes, context: full ? context.filter((r) => r.removed) : context });
   }
 

@@ -2,11 +2,10 @@
 // actions in the journal (journal.js); the rows the screens read are views over the reducer's state (rows.js). The network
 // side (one request, the cursor, the epoch, failures) is the journal's.
 import { createJournal } from "./journal.js";
-import { itemStays, parseRowId, rowView } from "./rows.js";
+import { byTop, itemStays, parseRowId, rowView } from "./rows.js";
 
 const MAX_TEXT = 200;
 const idFor = (ts) => `s-${ts.toString(36)}${Math.random().toString(36).slice(2, 6).padEnd(4, "0")}`;
-const byTop = (a, b) => b.ts - a.ts || (a.id < b.id ? 1 : -1);
 
 // `local` is the static version: nothing is ever sent anywhere, so there is no network use.
 export function createSync({ storage, fetch, now = () => Date.now(), online = () => true, onChange = () => {}, onStatus = () => {}, local = false }) {
