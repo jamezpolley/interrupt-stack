@@ -10,10 +10,14 @@ An installable offline-first PWA (a push/pop stack of what you're working on) wi
 
 ## How the code is arranged
 
-- The **actions log** is the only source of truth. It is append-only; everything shown is derived from it.
+- The **action log** is the only source of truth. It is append-only; everything shown is derived from it.
 - `web/reduce.js` is the reducer, shared by the server and the client. Do not duplicate its rules elsewhere.
 - `web/rows.js` turns reducer state into the flat rows the screens and `/api/state` read.
 - `server/store.ts`, `server/actions.ts` and `server/app.ts` are the server. The client syncs with `POST /api/sync`.
+
+## Words
+
+`docs/glossary.md` says what each term means in the code, on the wire and on screen. Use its terms. Add a new term to the glossary in the same change that introduces it.
 
 ## Changes to the app shell
 

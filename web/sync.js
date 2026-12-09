@@ -60,10 +60,10 @@ export function createSync({ storage, fetch, now = () => Date.now(), online = ()
     /** The stack, newest push first. A dropped item is still here, flagged, until it reaches the top. */
     stack: currentStack,
 
-    /** Every stay of every item, finished or not, for views of what has been done. Deleted items are left out: they never happened. */
+    /** Every stay of every item, ended or not, for views of what has been done. Deleted items are left out: they never happened. */
     allItems: () => rows().filter((r) => !r.deleted),
 
-    /** Whether an item with this id exists here, finished or deleted or not. */
+    /** Whether an item with this id exists here, ended or deleted or not. */
     has: (id) => !!itemOf(id),
 
     /**
@@ -142,7 +142,7 @@ export function createSync({ storage, fetch, now = () => Date.now(), online = ()
       return row(id);
     },
 
-    /** Delete an item (on the stack or finished): hidden everywhere as if never made. Null if unknown or already deleted. */
+    /** Delete an item (on the stack or ended): hidden everywhere as if never made. Null if unknown or already deleted. */
     async delete(id) {
       const r = row(id);
       if (!r || r.deleted) return null;
@@ -158,7 +158,7 @@ export function createSync({ storage, fetch, now = () => Date.now(), online = ()
       return row(id);
     },
 
-    /** Push a finished item onto the stack again: a new stay of the same item, the earlier ones kept. Null if it is on the stack already. */
+    /** Push an ended item onto the stack again: a new stay of the same item, the earlier ones kept. Null if it is on the stack already. */
     async pushAgain(id) {
       const it = itemOf(id);
       if (!it || it.live || it.deleted) return null;

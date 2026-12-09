@@ -39,9 +39,9 @@ export const toAction = (r: ActionRow): Action => ({
 type Opts = { origin?: string | null; mkId: () => string };
 
 /**
- * Writes actions. `fromEvent` turns one thing the store has just done (an old-style event: push, pop, restore, edit,
- * delete, ...) into the action(s) that record it, so the live write path and the conversion of old data share one
- * translation. A legacy `restore` is the app's undo, so it becomes a `void` of the latest pop.
+ * Writes actions. `fromEvent` turns one old-style event (push, pop, restore, edit, delete, ...) into the action(s)
+ * that record it, for migration 1's conversion of old data; the sync path stores a device's actions with `put`
+ * directly. A legacy `restore` is the app's undo, so it becomes a `void` of the latest pop.
  */
 export function makeRecorder(db: Database) {
   const insert = db.prepare("INSERT OR IGNORE INTO actions (id, ts, at, kind, target, ref, data, origin) VALUES ($id, $ts, $at, $kind, $target, $ref, $data, $origin)");
@@ -101,8 +101,8 @@ export function makeRecorder(db: Database) {
 }
 
 /**
- * Migration 1: builds the actions log from what the database already holds. Events become actions one for one (an
- * event's `ts` and `at` carry over; ids are `ev-<n>`). Rows that predate the event log have no events, so each gets
+ * Migration 1: builds the action log from what the database already holds. Events become actions one for one (an
+ * event's `ts` and `at` carry over; ids are `ev-<n>-<i>`). Rows that predate the event log have no events, so each gets
  * the actions that would explain it, marked `synth` (received time unknown: it is set to the person's time).
  */
 export function convertLegacy(db: Database) {

@@ -1,4 +1,4 @@
-// PROTOTYPE: editing the text and times shown in the details panel. Pure logic, no DOM.
+// Editing the text and times shown in the details card. Pure logic, no DOM.
 import { timeOnTop, timelineOrBasic, detailsTimeline, formatDuration } from "./times.js";
 
 export const MAX_TEXT = 200;
@@ -60,7 +60,7 @@ export function validateDraft(all, draft, now) {
   return [...new Set(problems)];
 }
 
-/** Other finished items whose time on top changes because of the draft: [{text, from, to}] (ms). */
+/** Other ended items whose time on top changes because of the draft: [{text, from, to}] (ms). */
 export function sideEffects(all, draft, exceptId) {
   const after = applyDraft(all, draft);
   const out = [];

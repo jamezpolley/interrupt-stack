@@ -74,7 +74,7 @@ export function createQueue({ stack, now = () => Date.now(), onChange = () => {}
       }
     },
 
-    /** Finish any start that was interrupted: a live row whose stack item already exists is marked started. */
+    /** Finish any start that was interrupted: a queued row whose stack item already exists is marked started. */
     async reconcile() {
       for (const it of [...rows()]) {
         if (!it.removed && !starting.has(it.id) && stack.has(stackIdFor(it.id))) await finishStart(it);

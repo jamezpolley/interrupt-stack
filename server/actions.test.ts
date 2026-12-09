@@ -33,7 +33,7 @@ function expectAgrees(path: string, s: Store) {
   expect(Object.keys(st.items).sort()).toEqual(rows.map((r) => r.id).sort());
 }
 
-describe("migration 1: the existing database becomes an actions log", () => {
+describe("migration 1: the existing database becomes an action log", () => {
   function legacy(path: string) {
     const d = new Database(path, { create: true });
     d.run("CREATE TABLE items (id TEXT PRIMARY KEY, text TEXT NOT NULL, ts INTEGER NOT NULL, at INTEGER, removed INTEGER NOT NULL, seq INTEGER NOT NULL)");
@@ -171,14 +171,14 @@ describe("the actions wire (syncActions)", () => {
     expect(s.actions().find((a) => a.id === "a-two2")!.at).toBe(2000);
   });
 
-  test("a malformed action is refused by id and the rest of the batch still lands", () => {
+  test("a malformed action is rejected by id and the rest of the batch still lands", () => {
     const s = mem(() => 5000);
     const r = s.syncActions(0, [act("a-bad1", "wobble", "s-aaaa", 1), act("a-bad2", "push", "s-aaaa", 1, { data: { text: "" } }), act("a-ok13", "push", "s-bbbb", 1, { data: { text: "fine" } }), act("a-bad4", "edit", "s-bbbb", 1, { data: { at: 99999999 }, ref: "a-ok13" })]);
     expect(Object.keys(r.rejected).sort()).toEqual(["a-bad1", "a-bad2", "a-bad4"]);
     expect(r.actions.map((a) => a.id)).toEqual(["a-ok13"]);
   });
 
-  test("a resend of an id below the cursor is echoed back, so a second tab's pending copy is acknowledged", () => {
+  test("a resend of an id below the cursor is echoed back, so a second tab's pending copy is acked", () => {
     const s = mem(() => 5000);
     const x = act("a-tabx", "push", "s-aaaa", 1000, { data: { text: "x" } });
     s.syncActions(0, [x]); // tab A
@@ -190,7 +190,7 @@ describe("the actions wire (syncActions)", () => {
     expect(b.changed).toBe(false);
   });
 
-  test("a kind that does not fit the target is refused", () => {
+  test("a kind that does not fit the target is rejected", () => {
     const s = mem(() => 5000);
     const r = s.syncActions(0, [
       act("a-k1q", "push", "q-aaaa", 1, { data: { text: "x" } }),

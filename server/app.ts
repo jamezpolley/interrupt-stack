@@ -97,7 +97,7 @@ export function createApp(
       }
     }
   };
-  // The one stream event is `sync`: the log's counter moved, so run a sync.
+  // The one stream event is `sync`: the log's highest `n` moved, so run a sync.
   const syncEvent = () => `event: sync\ndata: ${store.actionsCursor()}\n\n`;
   const openingEvent = () => enc.encode(syncEvent());
 
@@ -148,7 +148,7 @@ export function createApp(
     return { data };
   }
 
-  // Current state and a day's activity, derived from the actions log. Days are the client's: `from` and `to` (ms, [from, to)),
+  // Current state and a day's activity, derived from the action log. Days are the client's: `from` and `to` (ms, [from, to)),
   // so the server needs no time zone. `/api/state` adds the stack and the Later pile; both give the stays that ended in the
   // window, the notes in it, and the other stays that overlap (needed for time on top). One stay is one row.
   function readState(url: URL, full: boolean): Response {
@@ -193,7 +193,7 @@ export function createApp(
     if ("error" in body) return body.error;
     const { data } = body;
     if (!Array.isArray(data.actions)) {
-      // A copy of the app cached from before the actions log sends rows. It has to be reloaded.
+      // A copy of the app cached from before the action log sends rows. It has to be reloaded.
       return json({ error: "this copy of the app is out of date: reload it" }, 400);
     }
     if (data.actions.length > MAX_SYNC_CHANGES) return json({ error: "too many changes" }, 413);
