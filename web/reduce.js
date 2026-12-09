@@ -61,31 +61,47 @@ function prepare(acts) {
 // The item a push was made from: `data.from`, or `data.origin` in pushes recorded before it was renamed.
 const lineage = (d) => d?.from ?? d?.origin ?? null;
 
+// An item's stays, each { start, end } as actions, with the effective-time function. Null item until its push.
+function stays(id, acts) {
+  const { live, eff } = prepare(acts);
+  let item = null;
+  for (const a of live) {
+    if (a.kind === "push") {
+      if (!item) item = { id, text: a.data?.text ?? "", deleted: false, dropped: false, ...(lineage(a.data) ? { from: lineage(a.data) } : {}), raw: [{ start: a, end: null }] };
+    } else if (!item) continue;
+    else if (a.kind === "push-again") {
+      if (item.raw[item.raw.length - 1].end) {
+        item.raw.push({ start: a, end: null });
+        // a drop belongs to the stay it was made in
+        item.dropped = false;
+        delete item.dropAction;
+      }
+    } else if (a.kind === "pop") {
+      const iv = item.raw[item.raw.length - 1];
+      if (!iv.end) iv.end = a;
+    } else if (a.kind === "drop") {
+      if (!item.raw[item.raw.length - 1].end) ((item.dropped = true), (item.dropAction = a.id));
+    }
+    else if (a.kind === "edit" && !a.ref && typeof a.data?.text === "string") item.text = a.data.text;
+    else if (a.kind === "delete") item.deleted = true;
+    else if (a.kind === "undelete") item.deleted = false;
+  }
+  return { item, eff };
+}
+
+/**
+ * Whether the time edit `edit` ({ ref, data: { at } }), applied after an item's actions `acts`, would put the end of
+ * the stay it touches before that stay's start. Such an edit is refused, by the server and by the client alike.
+ */
+export function popBeforePush(acts, edit) {
+  const { item, eff } = stays(edit.target, [...acts, edit]);
+  const iv = item?.raw.find((s) => s.start.id === edit.ref || s.end?.id === edit.ref);
+  return !!iv?.end && eff(iv.end) < eff(iv.start);
+}
+
 const project = {
   items(id, acts) {
-    const { live, eff } = prepare(acts);
-    let item = null;
-    for (const a of live) {
-      if (a.kind === "push") {
-        if (!item) item = { id, text: a.data?.text ?? "", deleted: false, dropped: false, ...(lineage(a.data) ? { from: lineage(a.data) } : {}), raw: [{ start: a, end: null }] };
-      } else if (!item) continue;
-      else if (a.kind === "push-again") {
-        if (item.raw[item.raw.length - 1].end) {
-          item.raw.push({ start: a, end: null });
-          // a drop belongs to the stay it was made in
-          item.dropped = false;
-          delete item.dropAction;
-        }
-      } else if (a.kind === "pop") {
-        const iv = item.raw[item.raw.length - 1];
-        if (!iv.end) iv.end = a;
-      } else if (a.kind === "drop") {
-        if (!item.raw[item.raw.length - 1].end) ((item.dropped = true), (item.dropAction = a.id));
-      }
-      else if (a.kind === "edit" && !a.ref && typeof a.data?.text === "string") item.text = a.data.text;
-      else if (a.kind === "delete") item.deleted = true;
-      else if (a.kind === "undelete") item.deleted = false;
-    }
+    const { item, eff } = stays(id, acts);
     if (!item) return null;
     // An end the person reported before the start (a device clock a little behind) reads as a zero-length stay.
     const intervals = item.raw.map((iv) => {

@@ -120,7 +120,8 @@ debug-only.
 
 Edits: an `edit` action naming an earlier action sets that action's effective `at`; the projection takes the latest
 edit by `n`. The original `ts` and `at` stay in the log forever. Today's rule that an edit is rejected when it would
-put a pop before its push is kept (refused per action, reported in `rejected`).
+put a pop before its push is kept (refused per action, reported in `rejected`; the client refuses it too, with the
+same check, `popBeforePush` in `web/reduce.js`).
 
 Read-time normalisation instead of write-time raising: if a device reports a pop whose `at` precedes its interval's
 start `at` (clock skew, push-then-pop within a second), the log stores exactly what was sent (clamped to `ts`), and
@@ -185,8 +186,9 @@ are served from the projections and old-shape writes are translated into actions
 
 - `ts` is always the server's clock at receipt. Never sent by clients, never edited. A pending action in the client's
   journal has no `ts` until the server sends it back (it keeps `madeAt`, the device clock, only to order pending actions).
-- `at` is always the person's time. Clamped to `min(sent, ts)` when stored (fixes W4's unclamped new rows). An edit
-  more than 5 minutes ahead is refused, as now.
+- `at` is always the person's time. Clamped to `min(sent, ts)` when stored (fixes W4's unclamped new rows). An edit's
+  time after the device's clock is refused by the client; the server allows up to 5 minutes ahead of its own clock
+  (clock skew between device and server) and stores it clamped to `ts`, and refuses anything further ahead.
 - A person's edit is an `edit` action. The *effective* time is the latest edit; the original stays in the log.
 - Stack order uses effective `start_at`, with `n` as the tie-breaker.
 - Time on top sums intervals (`min(end, next higher push)` is computed from the same intervals as now).

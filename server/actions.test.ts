@@ -188,6 +188,28 @@ describe("the actions wire (syncActions)", () => {
     expect(s.actions().find((a) => a.id === "a-two2")!.at).toBe(2000);
   });
 
+  test("a time edit that would put a pop before its push is refused by id, and the rest of the batch lands", () => {
+    const s = mem(() => 9000);
+    s.syncActions(0, [act("a-one1", "push", "s-aaaa", 1000, { data: { text: "x" } }), act("a-two2", "pop", "s-aaaa", 2000)]);
+    const r = s.syncActions(0, [
+      act("a-bp1x", "edit", "s-aaaa", 8000, { ref: "a-one1", data: { at: 3000 } }), // push after the pop
+      act("a-bp2x", "edit", "s-aaaa", 8000, { ref: "a-two2", data: { at: 500 } }), // pop before the push
+      act("a-ok1x", "edit", "s-aaaa", 8000, { ref: "a-two2", data: { at: 4000 } }),
+      act("a-ok2x", "edit", "s-aaaa", 8000, { ref: "a-one1", data: { at: 3500 } }), // fine after the end edit before it
+      act("a-ok3x", "edit", "s-aaaa", 8000, { ref: "a-two2", data: { at: 3500 } }), // zero length is allowed
+    ]);
+    expect(r.rejected).toEqual({ "a-bp1x": { error: "a stay cannot end before it started" }, "a-bp2x": { error: "a stay cannot end before it started" } });
+    expect((s.state() as any).items["s-aaaa"].intervals[0]).toMatchObject({ start: { at: 3500 }, end: { at: 3500 } });
+  });
+
+  test("a time edit up to 5 minutes ahead (clock skew) is stored as the server's now; further ahead is refused", () => {
+    const s = mem(() => 9000);
+    s.syncActions(0, [act("a-one1", "push", "s-aaaa", 1000, { data: { text: "x" } })]);
+    const r = s.syncActions(0, [act("a-sk1x", "edit", "s-aaaa", 8000, { ref: "a-one1", data: { at: 9000 + 60_000 } }), act("a-sk2x", "edit", "s-aaaa", 8000, { ref: "a-one1", data: { at: 9000 + 6 * 60_000 } })]);
+    expect(r.rejected).toEqual({ "a-sk2x": { error: "a time cannot be in the future" } });
+    expect(r.actions.find((a) => a.id === "a-sk1x")!.data).toEqual({ at: 9000 });
+  });
+
   test("a malformed action is rejected by id and the rest of the batch still lands", () => {
     const s = mem(() => 5000);
     const r = s.syncActions(0, [act("a-bad1", "wobble", "s-aaaa", 1), act("a-bad2", "push", "s-aaaa", 1, { data: { text: "" } }), act("a-ok13", "push", "s-bbbb", 1, { data: { text: "fine" } }), act("a-bad4", "edit", "s-bbbb", 1, { data: { at: 99999999 }, ref: "a-ok13" })]);
