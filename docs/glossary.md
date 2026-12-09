@@ -142,7 +142,7 @@ A device's own id (`d-...`), made once and kept in the journal's `meta` store (`
 
 ### Epoch
 
-A random id for the server's database (`meta.epoch`). If it changes, or the cursor goes backwards, the device treats the database as replaced and re-sends its whole journal (`web/journal.js`, `pass`).
+A random id for the server's database (`meta.epoch`). If it changes, or the cursor goes backwards, the device treats the database as replaced and re-sends its whole journal (`web/journal.js`, `pass`). A sync that carries an epoch other than the server's is answered from cursor 0 (`postSync`, `server/app.ts`).
 
 ### `ts` (on an action)
 
@@ -236,7 +236,7 @@ A cached list of rows over one table of the journal's state (`items`, `notes` or
 
 ### Sync
 
-One `POST /api/sync` with `{epoch, cursor, device, actions}`; the answer is `{epoch, cursor, actions, more, rejected}` (`pass` in `web/journal.js`, `postSync` in `server/app.ts`). Also the one server-sent event (`event: sync`, data = the latest `n`) that tells devices to run one.
+One `POST /api/sync` with `{epoch, cursor, device, actions}`; the answer is `{epoch, cursor, actions, more, rejected}` (`pass` in `web/journal.js`, `postSync` in `server/app.ts`). Also the one server-sent event (`event: sync`, data = the latest `n`) that tells devices to run one; a device whose cursor already equals that `n`, with nothing pending, skips it (`journal.syncIfBehind`).
 
 ### Rejected / refused
 

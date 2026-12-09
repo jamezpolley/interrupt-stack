@@ -1041,7 +1041,7 @@ async function init() {
   // The stream reconnects itself (events.js). On iOS a stream can also look open after the app resumes from
   // the background while being dead, so it is recreated whenever the page becomes visible.
   // The static version has no server, so no live-update stream either.
-  const events = LOCAL_ONLY ? { connect() {} } : createEventStream({ url: "/api/events", onSync: syncNow });
+  const events = LOCAL_ONLY ? { connect() {} } : createEventStream({ url: "/api/events", onSync: (e) => sync.journal.syncIfBehind(e?.data).catch(() => {}) });
   events.connect();
 
   document.addEventListener("visibilitychange", () => {

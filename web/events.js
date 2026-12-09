@@ -5,7 +5,7 @@ const CLOSED = 2;
 
 export function createEventStream({
   url,
-  onSync = () => {}, // the shared channel's one event: the log's highest `n` moved, so run a sync
+  onSync = () => {}, // the shared channel's one event, with the log's highest `n` as its data
   make = (u) => new EventSource(u),
   schedule = (fn, ms) => setTimeout(fn, ms),
   cancel = (t) => clearTimeout(t),
