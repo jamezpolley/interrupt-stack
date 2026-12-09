@@ -118,8 +118,8 @@ export function createSync({ storage, fetch, now = () => Date.now(), online = ()
     },
 
     /**
-     * Corrects an item: `fields` may hold text, ts (when this stay started) and at (when it ended). Anything not valid is
-     * ignored, and so is `at` for a stay that has not ended. Each correction is an action that points at the action it
+     * Corrects an item: `fields` may hold text, startAt (when this stay started) and endAt (when it ended). Anything not valid
+     * is ignored, and so is `endAt` for a stay that has not ended. Each correction is an action that points at the action it
      * corrects, so what was first reported stays in the log. Returns the row, or null when nothing changed.
      */
     async edit(id, fields = {}) {
@@ -128,8 +128,8 @@ export function createSync({ storage, fetch, now = () => Date.now(), online = ()
       const made = [];
       const text = typeof fields.text === "string" ? fields.text.trim() : "";
       if (text && text.length <= MAX_TEXT && text !== r.text) made.push({ kind: "edit", target: r.itemId, data: { text } });
-      if (Number.isFinite(fields.ts) && fields.ts >= 0 && fields.ts !== r.ts) made.push({ kind: "edit", target: r.itemId, ref: r.startAction, data: { at: fields.ts } });
-      if (Number.isFinite(fields.at) && fields.at >= 0 && fields.at !== r.at && r.removed) made.push({ kind: "edit", target: r.itemId, ref: r.endAction, data: { at: fields.at } });
+      if (Number.isFinite(fields.startAt) && fields.startAt >= 0 && fields.startAt !== r.startAt) made.push({ kind: "edit", target: r.itemId, ref: r.startAction, data: { at: fields.startAt } });
+      if (Number.isFinite(fields.endAt) && fields.endAt >= 0 && fields.endAt !== r.endAt && r.removed) made.push({ kind: "edit", target: r.itemId, ref: r.endAction, data: { at: fields.endAt } });
       if (!made.length) return null;
       await journal.append(made);
       return row(id);

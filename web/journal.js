@@ -4,11 +4,13 @@
 // Nothing here knows about the stack, the queue or notes: sync.js, queue.js and notes.js are views over this state. No
 // browser globals: storage and fetch are injected, so it runs under `bun test`.
 //
-// A local action is stamped at once with this device's clock (`ts` = `at` = now) and is *pending* until the server
-// answers with it again, carrying the server's `ts` and its place in the log (`n`). The state is always the reduction of
-// the acked actions in `n` order followed by the pending ones in the order they were made, so another device's
-// action that arrives later but sits earlier in the log slots into its place. The state is advanced in place: an append is
-// applied onto it, and an acknowledgement rebuilds only the targets it touches (see `refresh`).
+// A local action gets `at` = now from this device's clock and is *pending* until the server answers with it again,
+// carrying the server's `ts` (receipt time) and its place in the log (`n`). A pending action has no `ts`; its `madeAt`
+// (this device's clock when it was made) only keeps pending actions in order across a reload.
+// The state is always the reduction of the acked actions in `n` order followed by the pending ones in the order
+// they were made, so another device's action that arrives later but sits earlier in the log slots into its place. The
+// state is advanced in place: an append is applied onto it, and an acknowledgement rebuilds only the targets it touches
+// (see `refresh`).
 import { apply, reduce, retarget } from "./reduce.js";
 import { BATCH, SYNC_URL, SyncFailure, assertUsable, describeResponse } from "./net.js";
 
@@ -71,7 +73,7 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
 
   // Bring the state up to date for the targets in `touched` (target -> ids newly acknowledged or dropped there), once
   // `acked` and `pending` hold the change. A target whose actions only grew at the end has them applied; any other
-  // (a pending action acknowledged, so its `ts` and place change) is rebuilt from its own actions alone.
+  // (a pending action acknowledged, so it gains `n` and `ts` and its place changes) is rebuilt from its own actions alone.
   function refresh(touched) {
     revision++;
     if (!view) return;
@@ -115,7 +117,9 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
         if (a.sent === false) pending.push(a);
         else acked.set(a.id, a);
       }
-      pending.sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1));
+      // `ts` on a pending action saved by an older copy of the app was the device clock, the same as `madeAt`.
+      const made = (a) => a.madeAt ?? a.ts;
+      pending.sort((a, b) => made(a) - made(b) || (a.id < b.id ? -1 : 1));
       invalidate();
     })();
     return loaded;
@@ -144,7 +148,7 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
         epoch = data.epoch ?? null;
         const all = ordered();
         acked.clear();
-        pending = all.map((a) => ({ id: a.id, ts: a.ts, at: a.at, kind: a.kind, target: a.target, ...(a.ref ? { ref: a.ref } : {}), ...(a.data ? { data: a.data } : {}) }));
+        pending = all.map((a) => ({ id: a.id, madeAt: a.ts ?? a.madeAt, at: a.at, kind: a.kind, target: a.target, ...(a.ref ? { ref: a.ref } : {}), ...(a.data ? { data: a.data } : {}) }));
         invalidate();
         for (const a of pending) await putSaved(a, false);
         await safe(() => storage.setCursor(0));
@@ -250,7 +254,7 @@ export function createJournal({ storage, fetch, now = () => Date.now(), online =
       for (const x of list) {
         const id = x.id ?? makeId();
         if (acked.has(id) || pending.some((p) => p.id === id)) continue;
-        const a = { id, ts: t, at: Math.min(x.at ?? t, t), kind: x.kind, target: x.target, ...(x.ref ? { ref: x.ref } : {}), ...(x.data ? { data: x.data } : {}) };
+        const a = { id, madeAt: t, at: Math.min(x.at ?? t, t), kind: x.kind, target: x.target, ...(x.ref ? { ref: x.ref } : {}), ...(x.data ? { data: x.data } : {}) };
         made.push(a);
         // Local: nothing to send, so the action is as settled as it will ever be.
         if (local) acked.set(id, { ...a, n: acked.size + 1 });
