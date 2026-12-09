@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
  * person did. `ts` is the server's clock when it was received, `at` is the person's time (never later than `ts`);
  * neither ever changes. Corrections and undos are further actions that point at earlier ones through `ref`.
  */
-export type Action = { n: number; id: string; ts: number; at: number; kind: string; target: string; ref?: string; data?: any; origin?: string };
+export type Action = { n: number; id: string; ts: number; at: number; kind: string; target: string; ref?: string; data?: any; origin?: string }; // origin: the device that sent it
 
 export const CREATE_ACTIONS = [
   `CREATE TABLE IF NOT EXISTS actions (
@@ -36,7 +36,7 @@ export const toAction = (r: ActionRow): Action => ({
   ...(r.origin ? { origin: r.origin } : {}),
 });
 
-type Opts = { origin?: string | null; mkId: () => string };
+type Opts = { from?: string | null; mkId: () => string };
 
 /**
  * Writes actions. `fromEvent` turns one old-style event (push, pop, restore, edit, delete, ...) into the action(s)
@@ -59,7 +59,7 @@ export function makeRecorder(db: Database) {
   function fromEvent(op: string, id: string, text: string, ts: number, at: number, detail: string | null, o: Opts) {
     switch (op) {
       case "push":
-        put(o.mkId(), "push", id, ts, at, { text, ...(o.origin ? { origin: o.origin } : {}) });
+        put(o.mkId(), "push", id, ts, at, { text, ...(o.from ? { from: o.from } : {}) });
         break;
       case "pop":
       case "delete":
@@ -111,14 +111,14 @@ export function convertLegacy(db: Database) {
   const events = db.prepare("SELECT n, ts, at, op, id, text, detail FROM events ORDER BY n ASC").all() as { n: number; ts: number; at: number; op: string; id: string; text: string; detail: string | null }[];
   for (const e of events) {
     let i = 0;
-    rec.fromEvent(e.op, e.id, e.text, e.ts, e.at, e.detail, { origin: e.op === "push" ? origins.get(e.id) : null, mkId: () => `ev-${e.n}-${i++}` });
+    rec.fromEvent(e.op, e.id, e.text, e.ts, e.at, e.detail, { from: e.op === "push" ? origins.get(e.id) : null, mkId: () => `ev-${e.n}-${i++}` });
   }
   const has = db.prepare("SELECT 1 AS x FROM actions WHERE target = $t AND kind = $k LIMIT 1");
   const seen = (t: string, k: string) => has.get({ $t: t, $k: k }) !== null;
   const items = db.prepare("SELECT id, text, ts, at, removed, origin, deleted FROM items ORDER BY ts, id").all() as { id: string; text: string; ts: number; at: number | null; removed: number; origin: string | null; deleted: number }[];
   for (const r of items) {
     if (!seen(r.id, "push")) {
-      rec.put(`syn-${r.id}-push`, "push", r.id, r.ts, r.ts, { text: r.text, synth: true, ...(r.origin ? { origin: r.origin } : {}) });
+      rec.put(`syn-${r.id}-push`, "push", r.id, r.ts, r.ts, { text: r.text, synth: true, ...(r.origin ? { from: r.origin } : {}) });
       if (r.removed === 1) {
         const end = r.at ?? r.ts;
         rec.put(`syn-${r.id}-pop`, "pop", r.id, end, end, { synth: true });

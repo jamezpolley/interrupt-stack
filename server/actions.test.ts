@@ -89,7 +89,7 @@ describe("migration 1: the existing database becomes an action log", () => {
     const st = s.state() as any;
     expectAgrees(path, s);
     expect(st.items["s-aaaa"].intervals[0]).toMatchObject({ start: { at: 1000 }, end: { at: 2000, kind: "pop" } });
-    expect(st.items["s-bbbb"]).toMatchObject({ live: true, origin: "s-aaaa" });
+    expect(st.items["s-bbbb"]).toMatchObject({ live: true, from: "s-aaaa" }); // the legacy items.origin column
     expect(st.items["s-cccc"].live).toBe(false); // synthesised
     expect(st.items["s-dddd"]).toMatchObject({ live: true }); // the old restore is an undo: a void of the pop
     expect(st.items["s-dddd"].intervals).toHaveLength(1);
@@ -153,6 +153,23 @@ describe("the actions wire (syncActions)", () => {
     expect(r.cursor).toBe(2);
     expect(r.more).toBe(false);
     expect(s.syncActions(2, []).actions).toEqual([]);
+  });
+
+  test("each new action records the device that sent it as origin", () => {
+    const s = mem(() => 5000);
+    const r = s.syncActions(0, [act("a-one1", "push", "s-aaaa", 4000, { data: { text: "write" } })], "d-phone01");
+    expect(r.actions[0].origin).toBe("d-phone01");
+    expect(s.syncActions(0, [act("a-two2", "pop", "s-aaaa", 4000)]).actions[1].origin).toBeUndefined();
+  });
+
+  test("a push made from another item is stored as data.from, also when an older client calls it data.origin", () => {
+    const s = mem(() => 5000);
+    const r = s.syncActions(0, [
+      act("a-one1", "push", "s-aaaa", 4000, { data: { text: "x", from: "s-zzzz" } }),
+      act("a-two2", "push", "s-bbbb", 4000, { data: { text: "y", origin: "s-zzzz" } }),
+    ]);
+    expect(r.rejected).toEqual({});
+    expect(r.actions.map((a) => a.data)).toEqual([{ text: "x", from: "s-zzzz" }, { text: "y", from: "s-zzzz" }]);
   });
 
   test("a resend of the same ids changes nothing", () => {

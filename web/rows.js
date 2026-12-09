@@ -40,7 +40,7 @@ export function itemStays(state, it) {
       seq: 0,
       startAction: iv.start.action,
       ...(ended ? { endAction: iv.end.action } : {}),
-      ...(it.origin && k === 0 ? { origin: it.origin } : {}),
+      ...(it.from && k === 0 ? { from: it.from } : {}),
       ...(edited !== null ? { edited_at: edited } : {}),
       ...(it.deleted ? { deleted: true } : {}),
       ...(!ended && it.dropped ? { dropped: true, dropAction: it.dropAction } : {}),

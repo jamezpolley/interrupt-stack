@@ -106,9 +106,15 @@ describe("reduce: items", () => {
     expect(s.items["s-a"].live).toBe(true);
   });
 
-  test("origin of a push is kept", () => {
+  test("the item a push was made from (data.from) is kept", () => {
+    const s = reduce([push("s-b", 100, "again", { from: "s-a" })]);
+    expect(s.items["s-b"].from).toBe("s-a");
+  });
+
+  test("an older push that names it data.origin is read the same way", () => {
     const s = reduce([push("s-b", 100, "again", { origin: "s-a" })]);
-    expect(s.items["s-b"].origin).toBe("s-a");
+    expect(s.items["s-b"].from).toBe("s-a");
+    expect(s.items["s-b"].origin).toBeUndefined();
   });
 
   test("incremental apply equals reducing the whole log", () => {

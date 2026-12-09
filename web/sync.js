@@ -62,7 +62,7 @@ export function createSync({ storage, fetch, now = () => Date.now(), online = ()
 
     /**
      * Push a task. `opts.id` pins the id (the queue uses it so that starting a queued task twice is the same push): if
-     * that id is already here, nothing changes and the existing item is returned. `opts.origin` is the id of an item this
+     * that id is already here, nothing changes and the existing item is returned. `opts.from` is the id of an item this
      * one was made from.
      */
     async push(text, opts = {}) {
@@ -70,7 +70,7 @@ export function createSync({ storage, fetch, now = () => Date.now(), online = ()
       if (!trimmed) return null;
       if (opts.id && itemOf(opts.id)) return row(opts.id);
       const id = opts.id ?? idFor(now());
-      await journal.append([{ kind: "push", target: id, data: { text: trimmed, ...(typeof opts.origin === "string" ? { origin: opts.origin } : {}) } }]);
+      await journal.append([{ kind: "push", target: id, data: { text: trimmed, ...(typeof opts.from === "string" ? { from: opts.from } : {}) } }]);
       return row(id);
     },
 
